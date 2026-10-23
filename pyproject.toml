@@ -1,0 +1,93 @@
+[project]
+name = "atomloss"
+version = "0.1.0"
+description = "Atom-loss QEC simulation with stim: circuits, fast loss sampling, loss-aware decoders"
+readme = "README.md"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "numpy~=2.5.3",
+    "scipy~=1.18.1",
+    "stim~=1.16.0",
+    "pymatching~=2.4.0",
+    "tomli-w~=1.2.0",
+]
+
+[project.optional-dependencies]
+gurobi = ["gurobipy~=13.0.3"]
+plot = ["matplotlib~=3.11.1", "scienceplots~=2.2.2"]
+notebook = ["ipykernel~=7.3.0", "ipywidgets~=8.1.9"]
+
+[project.scripts]
+atomloss = "atomloss.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest~=9.1.1",
+    "syrupy~=6.0.0",
+    "ruff~=0.16.6",
+    "basedpyright~=1.40.0",
+    "scipy-stubs~=1.18.1.0",
+    "pytest-xdist~=3.8.0",
+    "pytest-timeout~=2.4.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/atomloss"]
+
+[tool.uv]
+default-groups = ["dev"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+src = ["src", "tests"]
+extend-exclude = ["docs"]
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "UP", "B", "N", "SIM", "RUF", "C4", "PIE", "NPY", "TID"]
+ignore = ["E501", "RUF001", "RUF002", "RUF003"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["atomloss"]
+combine-as-imports = true
+
+[tool.ruff.lint.flake8-tidy-imports]
+banned-module-level-imports = ["matplotlib", "gurobipy", "pymatching", "scipy.optimize"]
+
+[tool.ruff.lint.per-file-ignores]
+"src/atomloss/decoders/**" = ["TID253"]
+"src/atomloss/plotting/**" = ["TID253"]
+"src/atomloss/analysis/**" = ["TID253"]
+"tests/**" = ["TID253"]
+"tools/**" = ["TID253"]
+"figures/**" = ["TID253"]
+"notebooks/**" = ["TID253"]
+
+[tool.basedpyright]
+pythonVersion = "3.13"
+include = ["src", "tests", "tools", "figures"]
+typeCheckingMode = "standard"
+reportMissingTypeStubs = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# Parallel by default (pytest-xdist; -n0 runs serially). The suite stops getting faster
+# beyond ~32 workers, so cap there.
+addopts = "-m 'not slow and not gurobi and not statistical' -n auto --maxprocesses 32 --dist worksteal"
+# Safety net: a test that hangs (e.g. a forked worker pool) fails instead of blocking the run.
+timeout = 900
+filterwarnings = [
+    # xdist workers run an execnet I/O thread, so tests that fork worker pools get this generic
+    # warning. The real scheduler is single-threaded when it forks (checked by the engine tests).
+    "ignore:This process .* is multi-threaded, use of fork\\(\\) may lead to deadlocks:DeprecationWarning",
+]
+markers = [
+    "slow: long-running tests",
+    "gurobi: needs a working Gurobi license",
+    "statistical: statistical validation tests",
+    "golden: compares against the stored regression fixtures",
+]

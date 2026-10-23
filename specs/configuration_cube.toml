@@ -1,0 +1,29 @@
+# Configuration cube: Envelope-MLE and Average-MLE at one point (pure loss, p = 0.02, d = 9 and 11)
+# on the four memory schedules: boundary type (Swap / Mid-SWAP against Meteor-Swap / Meteor) and
+# CNOT orders (alternating N0, N3 / Z0, Z3 against fixed N0 / Z0). Both decoders share one config
+# (paired samples).
+schema = "atomloss.spec/1"
+description = "configuration_cube campaign (generated from specs/configuration_cube.toml)"
+out = "configs/configuration_cube/{variant}/{composition}.toml"
+manifest = "configs/configuration_cube/manifest.txt"
+combine_axes_into_decoders = ["decoder"]
+
+[base]
+meta.tags.campaign = "configuration_cube"
+sampling = { seed = 48, shots_per_pattern = 1 }
+stopping = { min_errors = 300, first_loop_shots = 20000, growth = 1.5, max_loop_shots = 40000 }
+sweep = { distances = [9, 11], p = [0.02] }
+
+[axes.variant]
+swap = { code = { variant = "SWAP", x_order = ["N0", "N3"], z_order = ["Z0", "Z3"] } }
+mid_swap = { code = { variant = "MIDSWAP", x_order = ["N0", "N3"], z_order = ["Z0", "Z3"] } }
+meteor = { code = { variant = "METEOR" } }
+meteor_swap = { code = { variant = "METEORSWAP" } }
+
+[axes.composition]
+type = "pauli_loss_mix"  # Pauli fields X (1e-8 for X = 0), loss fields Y/2
+pauli = [0.0]
+
+[axes.decoder]
+envelope_mle = { decoders.envelope_mle = { type = "envelope_mle", envelope = "pauli", time_limit = 60.0, mip_gap = 0.01 } }
+average_mle = { decoders.average_mle = { type = "average_mle", time_limit = 60.0, mip_gap = 0.01 } }

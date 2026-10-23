@@ -1,0 +1,82 @@
+schema = "atomloss/1"
+
+[meta]
+name = "mid_swap"
+description = "envelope_ablation campaign (generated from specs/envelope_ablation.toml)"
+tags = { campaign = "envelope_ablation", variant = "mid_swap" }
+
+[code]
+variant = "MIDSWAP"
+experiment = "MEMORY"
+bases = ["Z"]
+rounds_per_distance = 1
+x_order = ["N0", "N3"]
+z_order = ["Z0", "Z3"]
+refill = "UPON_MEASUREMENT"
+
+[noise]
+reset = 1e-11
+gate1 = 1e-11
+gate2 = 1e-11
+measure = 1e-11
+idle_pauli = 0.0
+loss = 1.99999999999
+idle_loss = 0.0
+herald_flip = 0.0
+
+[sweep]
+distances = [5, 7]
+p = [0.007, 0.008, 0.009]
+
+[sampling]
+seed = 48
+shots_per_pattern = 1
+block_patterns = 4096
+patterns = { type = "BERNOULLI" }
+
+[stopping]
+min_errors = 1
+min_loops = 1
+first_loop_shots = 10000
+growth = 1.5
+max_loop_shots = 40000
+max_shots = 100000000
+max_seconds = 0.0
+
+[ablation]
+loss_on_data = true
+loss_on_ancilla = true
+exclude_boundary_loss = []
+x_error_instead_of_depolarize = false
+noiseless_init = false
+noiseless_final_round = false
+pauli_free_sampling = false
+
+[decoders.envelope_mle_pauli]
+type = "envelope_mle"
+detectors = []
+observable = ""
+envelope = "pauli"
+time_limit = 60.0
+mip_gap = 0.01
+work_limit = 0.0
+hard_timeout = 0.0
+gurobi_params = {}
+
+[decoders.envelope_mle_remove_gates]
+type = "envelope_mle"
+detectors = []
+observable = ""
+envelope = "remove_gates"
+time_limit = 60.0
+mip_gap = 0.01
+work_limit = 0.0
+hard_timeout = 0.0
+gurobi_params = {}
+
+[runtime]
+workers = 0
+chunk_seconds = 30.0
+save_shots = false
+save_syndromes = false
+log_level = "INFO"

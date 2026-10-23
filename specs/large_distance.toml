@@ -1,0 +1,31 @@
+# Large distances: the matching decoders (Marginal-Matching, Envelope-Matching) on Swap and Mid-SWAP
+# memory up to d = 13, over the Pauli/loss mix pX_lY. The Envelope-Matching weights come from the
+# large_distance search of specs/envelope_matching_tuning.toml. Both decoders share one config
+# (paired samples).
+schema = "atomloss.spec/1"
+description = "large_distance campaign (generated from specs/large_distance.toml)"
+out = "configs/large_distance/{variant}/{composition}.toml"
+manifest = "configs/large_distance/manifest.txt"
+combine_axes_into_decoders = ["decoder"]
+
+[tables]
+grids = "tables/large_distance_grids.toml"  # exact p grids of the campaign
+weights = "tables/envelope_matching_weights.toml"  # Envelope-Matching weights (atomloss tune --table)
+
+[base]
+meta.tags.campaign = "large_distance"
+sampling = { seed = 48, shots_per_pattern = 1 }
+stopping = { min_errors = 300, first_loop_shots = 10000, growth = 1.5, max_loop_shots = 40000 }
+sweep = { distances = [3, 5, 7, 9, 11, 13], p = { lookup = "grids", key = ["{variant}", "{composition}"] } }
+
+[axes.variant]
+swap = { code = { variant = "SWAP", x_order = ["N0", "N3"], z_order = ["Z0", "Z3"] } }
+mid_swap = { code = { variant = "MIDSWAP", x_order = ["N0", "N3"], z_order = ["Z0", "Z3"] } }
+
+[axes.composition]
+type = "pauli_loss_mix"  # Pauli fields X (1e-8 for X = 0), loss fields Y/2
+pauli = [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
+
+[axes.decoder]
+marginal_matching = { decoders.marginal_matching = { type = "marginal_matching", detectors = ["Z_0"] } }
+envelope_matching = { decoders.envelope_matching = { type = "envelope_matching", envelope = "pauli", scale = 1.0, detectors = ["Z_0"], weights = { lookup = "weights", key = ["large_distance", "{variant}", "{composition}", "d{d}"], select = ["w_time", "w_space"], per_distance = true, optional = true } } }

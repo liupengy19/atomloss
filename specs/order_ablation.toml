@@ -1,0 +1,29 @@
+# CNOT-order ablation: Average-MLE on Meteor (d = 3..9) and Toric Mid-SWAP (even d = 4..10) memory
+# with a fixed order (N0 / Z0) or orders alternating every round (N0, N3 / Z0, Z3), for pure loss
+# and the equal mix.
+schema = "atomloss.spec/1"
+description = "order_ablation campaign (generated from specs/order_ablation.toml)"
+out = "configs/order_ablation/{variant}/{orders}/{composition}.toml"
+manifest = "configs/order_ablation/manifest.txt"
+
+[tables]
+grids = "tables/order_ablation_grids.toml"  # exact p grids of the campaign
+
+[base]
+meta.tags.campaign = "order_ablation"
+sampling = { seed = 48, shots_per_pattern = 1 }
+stopping = { min_errors = 300, first_loop_shots = 20000, growth = 1.5, max_loop_shots = 40000 }
+sweep.p = { lookup = "grids", key = ["{variant}", "{orders}", "{composition}"] }
+decoders.average_mle = { type = "average_mle", time_limit = 60.0, mip_gap = 0.01 }
+
+[axes.variant]
+meteor = { code = { variant = "METEOR" }, sweep.distances = [3, 5, 7, 9] }
+toric_midswap = { code = { variant = "TORIC_MIDSWAP" }, sweep.distances = [4, 6, 8, 10] }
+
+[axes.orders]
+fixed = { code = { x_order = ["N0"], z_order = ["Z0"] } }
+alternating = { code = { x_order = ["N0", "N3"], z_order = ["Z0", "Z3"] } }
+
+[axes.composition]
+type = "pauli_loss_mix"  # Pauli fields X (1e-8 for X = 0), loss fields Y/2
+pauli = [0.0, 0.5]

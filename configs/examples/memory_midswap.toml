@@ -1,0 +1,66 @@
+# Memory experiment on the MIDSWAP shuttling schedule, decoded by all five decoders.
+# The physics, sweep and stopping of the medium_error_rate campaign configs
+# {milp,matching}/mid_swap/p0.5_l0.5.toml, with every decoder in one file: every decoder sees the
+# same samples, so their results are paired shot by shot.
+schema = "atomloss/1"
+
+[meta]
+description = "MIDSWAP memory, half Pauli / half loss noise, all decoders"
+tags = { campaign = "examples", composition = "p0.5_l0.5", pauli_share = 0.5, loss_share = 0.5 }
+
+[code]
+variant = "MIDSWAP"
+experiment = "MEMORY"
+bases = ["Z"]
+rounds_per_distance = 3          # 3d syndrome-extraction rounds
+x_order = ["N0", "N3"]           # round r uses order[r % len]: CNOT order reversed every round
+z_order = ["Z0", "Z3"]
+
+[noise]                          # multipliers of the sweep parameter p (all required)
+reset = 0.5
+gate1 = 0.5
+gate2 = 0.5
+measure = 0.5
+idle_pauli = 0.5
+loss = 0.25
+idle_loss = 0.25
+herald_flip = 0.25
+
+[sweep]
+distances = [3, 5, 7]
+p = [0.010311111111111111, 0.011377777777777778, 0.012444444444444444, 0.013511111111111111, 0.014577777777777778]
+
+[sampling]
+seed = 48
+shots_per_pattern = 1
+block_patterns = 4096
+
+[stopping]
+min_errors = 300
+first_loop_shots = 20000
+max_loop_shots = 40000
+
+[decoders.mle]
+type = "envelope_mle"
+envelope = "pauli"
+time_limit = 60.0
+mip_gap = 0.01
+
+[decoders.avg]
+type = "average_mle"
+time_limit = 60.0
+mip_gap = 0.01
+
+[decoders.em]
+type = "envelope_matching"
+envelope = "pauli"
+detectors = ["Z_0"]
+weights = { d3 = [0.1, 0.5], d5 = [0.1, 0.5], d7 = [0.1, 0.5] }   # (w_time, w_space) per d
+
+[decoders.marg]
+type = "marginal_matching"
+detectors = ["Z_0"]
+
+[decoders.naive]
+type = "naive_matching"
+detectors = ["Z_0"]

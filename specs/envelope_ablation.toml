@@ -1,0 +1,25 @@
+# Envelope ablation: Envelope-MLE with the Pauli envelope against removing the gates of lost atoms,
+# on Swap and Mid-SWAP memory with d rounds where loss dominates (Pauli multipliers 1e-11, loss
+# multiplier just below 2, no idling noise and no herald flips). Both envelopes share one config
+# (paired samples).
+schema = "atomloss.spec/1"
+description = "envelope_ablation campaign (generated from specs/envelope_ablation.toml)"
+out = "configs/envelope_ablation/{variant}.toml"
+manifest = "configs/envelope_ablation/manifest.txt"
+combine_axes_into_decoders = ["envelope"]
+
+[base]
+meta.tags.campaign = "envelope_ablation"
+code = { rounds_per_distance = 1 }
+noise = { reset = 1e-11, gate1 = 1e-11, gate2 = 1e-11, measure = 1e-11, idle_pauli = 0.0, loss = 1.99999999999, idle_loss = 0.0, herald_flip = 0.0 }
+sampling = { seed = 48, shots_per_pattern = 1 }
+stopping = { min_errors = 1, first_loop_shots = 10000, growth = 1.5, max_loop_shots = 40000 }
+sweep = { distances = [5, 7], p = [0.007, 0.008, 0.009] }
+
+[axes.variant]
+swap = { code = { variant = "SWAP", x_order = ["N0", "N3"], z_order = ["Z0", "Z3"] } }
+mid_swap = { code = { variant = "MIDSWAP", x_order = ["N0", "N3"], z_order = ["Z0", "Z3"] } }
+
+[axes.envelope]
+pauli = { decoders.envelope_mle_pauli = { type = "envelope_mle", envelope = "pauli", time_limit = 60.0, mip_gap = 0.01 } }
+remove_gates = { decoders.envelope_mle_remove_gates = { type = "envelope_mle", envelope = "remove_gates", time_limit = 60.0, mip_gap = 0.01 } }

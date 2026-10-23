@@ -1,0 +1,32 @@
+# Solver sensitivity: Envelope-MLE with a 60 s and a 300 s Gurobi time limit (MIP gap 1 %) on the
+# same shots, d = 9 Mid-SWAP memory near threshold (the near_threshold Envelope-MLE grids), at the
+# loss-dominated mixes p0.0_l1.0 .. p0.3_l0.7. The paired results count the shots whose correction
+# changes with the longer limit. Both solver settings share one config (paired samples).
+schema = "atomloss.spec/1"
+description = "solver_sensitivity campaign (generated from specs/solver_sensitivity.toml)"
+out = "configs/solver_sensitivity/{composition}.toml"
+manifest = "configs/solver_sensitivity/manifest.txt"
+combine_axes_into_decoders = ["solver"]
+
+[tables]
+grids = "tables/near_threshold_grids.toml"  # the near_threshold p grids
+
+[base]
+meta.tags.campaign = "solver_sensitivity"
+code = { variant = "MIDSWAP", x_order = ["N0", "N3"], z_order = ["Z0", "Z3"] }
+sampling = { seed = 48, shots_per_pattern = 1 }
+stopping = { min_errors = 300, first_loop_shots = 10000, growth = 1.5, max_loop_shots = 40000 }
+sweep = { distances = [9], p = { lookup = "grids", key = ["envelope_mle", "mid_swap", "{composition}"] } }
+
+[axes.composition]
+type = "pauli_loss_mix"  # Pauli fields X (1e-8 for X = 0), loss fields Y/2
+pauli = [0.0, 0.1, 0.2, 0.3]
+
+[axes.solver]
+"60s" = { decoders.envelope_mle_60s = { type = "envelope_mle", envelope = "pauli", time_limit = 60.0, mip_gap = 0.01 } }
+"300s" = { decoders.envelope_mle_300s = { type = "envelope_mle", envelope = "pauli", time_limit = 300.0, mip_gap = 0.01 } }
+
+# Seed override: these points use seed 49 (the base seed is 48).
+[[override]]
+when = { composition = ["p0.1_l0.9", "p0.2_l0.8"] }
+set = { "sampling.seed" = 49 }

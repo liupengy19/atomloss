@@ -1,0 +1,69 @@
+schema = "atomloss/1"
+
+[meta]
+name = "p0.3_l0.7"
+description = "near_threshold campaign (generated from specs/near_threshold.toml)"
+tags = { campaign = "near_threshold", decoder = "envelope_mle", variant = "teleportation_no_idling", composition = "p0.3_l0.7", pauli_share = 0.3, loss_share = 0.7, dset = "base" }
+
+[code]
+variant = "ROTATED"
+experiment = "TELEPORTATION"
+x_order = ["N0"]
+z_order = ["Z0"]
+refill = "UPON_MEASUREMENT"
+
+[noise]
+reset = 0.3
+gate1 = 0.3
+gate2 = 0.3
+measure = 0.3
+idle_pauli = 0.0
+loss = 0.35
+idle_loss = 0.0
+herald_flip = 0.35
+
+[sweep]
+distances = [5, 7]
+p = [0.021999339527892025, 0.02299933952789203, 0.023999339527892023, 0.024999339527892024, 0.02599933952789203]
+
+[sampling]
+seed = 48
+shots_per_pattern = 1
+block_patterns = 4096
+patterns = { type = "BERNOULLI" }
+
+[stopping]
+min_errors = 300
+min_loops = 1
+first_loop_shots = 20000
+growth = 1.5
+max_loop_shots = 40000
+max_shots = 100000000
+max_seconds = 0.0
+
+[ablation]
+loss_on_data = true
+loss_on_ancilla = true
+exclude_boundary_loss = []
+x_error_instead_of_depolarize = false
+noiseless_init = false
+noiseless_final_round = false
+pauli_free_sampling = false
+
+[decoders.envelope_mle]
+type = "envelope_mle"
+detectors = []
+observable = ""
+envelope = "pauli"
+time_limit = 60.0
+mip_gap = 0.01
+work_limit = 0.0
+hard_timeout = 0.0
+gurobi_params = {}
+
+[runtime]
+workers = 0
+chunk_seconds = 30.0
+save_shots = false
+save_syndromes = false
+log_level = "INFO"

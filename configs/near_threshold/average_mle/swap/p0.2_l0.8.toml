@@ -1,0 +1,70 @@
+schema = "atomloss/1"
+
+[meta]
+name = "p0.2_l0.8"
+description = "near_threshold campaign (generated from specs/near_threshold.toml)"
+tags = { campaign = "near_threshold", decoder = "average_mle", variant = "swap", composition = "p0.2_l0.8", pauli_share = 0.2, loss_share = 0.8, dset = "base" }
+
+[code]
+variant = "SWAP"
+experiment = "MEMORY"
+bases = ["Z"]
+rounds_per_distance = 3
+x_order = ["N0", "N3"]
+z_order = ["Z0", "Z3"]
+refill = "UPON_MEASUREMENT"
+
+[noise]
+reset = 0.2
+gate1 = 0.2
+gate2 = 0.2
+measure = 0.2
+idle_pauli = 0.2
+loss = 0.4
+idle_loss = 0.4
+herald_flip = 0.4
+
+[sweep]
+distances = [5, 7]
+p = [0.024691435776839642, 0.026024769110172978, 0.027358102443506307, 0.02869143577683964, 0.030024769110172975]
+
+[sampling]
+seed = 48
+shots_per_pattern = 1
+block_patterns = 4096
+patterns = { type = "BERNOULLI" }
+
+[stopping]
+min_errors = 300
+min_loops = 1
+first_loop_shots = 20000
+growth = 1.5
+max_loop_shots = 40000
+max_shots = 100000000
+max_seconds = 0.0
+
+[ablation]
+loss_on_data = true
+loss_on_ancilla = true
+exclude_boundary_loss = []
+x_error_instead_of_depolarize = false
+noiseless_init = false
+noiseless_final_round = false
+pauli_free_sampling = false
+
+[decoders.average_mle]
+type = "average_mle"
+detectors = []
+observable = ""
+time_limit = 60.0
+mip_gap = 0.01
+work_limit = 0.0
+hard_timeout = 0.0
+gurobi_params = {}
+
+[runtime]
+workers = 0
+chunk_seconds = 30.0
+save_shots = false
+save_syndromes = false
+log_level = "INFO"

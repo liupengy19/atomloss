@@ -1,0 +1,49 @@
+# Two MIDSWAP patches with a transversal CNOT (patch 0 -> patch 1) after every round but the last.
+# The circuit has one observable per patch, so every decoder must name the one it predicts.
+schema = "atomloss/1"
+
+[meta]
+description = "Transversal CNOT between two MIDSWAP patches, matching decoders on patch 1"
+tags = { campaign = "examples", composition = "p0.5_l0.5" }
+
+[code]
+variant = "MIDSWAP"
+experiment = "TRANSVERSAL_CNOT"
+bases = ["Z", "Z"]               # one basis per patch
+cnot_pairs = [[0, 1]]            # (control, target) patch indices
+rounds_per_distance = 3
+x_order = ["N0", "N3"]
+z_order = ["Z0", "Z3"]
+
+[noise]
+reset = 0.5
+gate1 = 0.5
+gate2 = 0.5
+measure = 0.5
+idle_pauli = 0.5
+loss = 0.25
+idle_loss = 0.25
+herald_flip = 0.25
+
+[sweep]
+distances = [3, 5, 7]
+p = [0.006266666666666667, 0.007333333333333334, 0.0084, 0.009466666666666667, 0.010488888888888888]
+
+[sampling]
+seed = 48
+
+[decoders.marg]
+type = "marginal_matching"
+detectors = ["Z_1"]
+observable = "Z_1"
+
+[decoders.em]
+type = "envelope_matching"
+envelope = "pauli"
+detectors = ["Z_1"]
+observable = "Z_1"
+
+[decoders.naive]
+type = "naive_matching"
+detectors = ["Z_1"]
+observable = "Z_1"

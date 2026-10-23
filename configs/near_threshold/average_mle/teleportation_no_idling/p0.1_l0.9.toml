@@ -1,0 +1,68 @@
+schema = "atomloss/1"
+
+[meta]
+name = "p0.1_l0.9"
+description = "near_threshold campaign (generated from specs/near_threshold.toml)"
+tags = { campaign = "near_threshold", decoder = "average_mle", variant = "teleportation_no_idling", composition = "p0.1_l0.9", pauli_share = 0.1, loss_share = 0.9, dset = "base" }
+
+[code]
+variant = "ROTATED"
+experiment = "TELEPORTATION"
+x_order = ["N0"]
+z_order = ["Z0"]
+refill = "UPON_MEASUREMENT"
+
+[noise]
+reset = 0.1
+gate1 = 0.1
+gate2 = 0.1
+measure = 0.1
+idle_pauli = 0.0
+loss = 0.45
+idle_loss = 0.0
+herald_flip = 0.45
+
+[sweep]
+distances = [5, 7]
+p = [0.027393723950654286, 0.028575542132472466, 0.030054880975447673, 0.031236699157265856, 0.03241851733908404]
+
+[sampling]
+seed = 48
+shots_per_pattern = 1
+block_patterns = 4096
+patterns = { type = "BERNOULLI" }
+
+[stopping]
+min_errors = 300
+min_loops = 1
+first_loop_shots = 20000
+growth = 1.5
+max_loop_shots = 40000
+max_shots = 100000000
+max_seconds = 0.0
+
+[ablation]
+loss_on_data = true
+loss_on_ancilla = true
+exclude_boundary_loss = []
+x_error_instead_of_depolarize = false
+noiseless_init = false
+noiseless_final_round = false
+pauli_free_sampling = false
+
+[decoders.average_mle]
+type = "average_mle"
+detectors = []
+observable = ""
+time_limit = 60.0
+mip_gap = 0.01
+work_limit = 0.0
+hard_timeout = 0.0
+gurobi_params = {}
+
+[runtime]
+workers = 0
+chunk_seconds = 30.0
+save_shots = false
+save_syndromes = false
+log_level = "INFO"

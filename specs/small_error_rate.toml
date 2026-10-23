@@ -1,0 +1,105 @@
+# Small error rates: logical error rates far below threshold (effective distance). Memory variants,
+# Rotated teleportation (with and without idling noise) and the Mid-SWAP transversal CNOT, over the
+# Pauli/loss mix pX_lY, plus d = 9 and (pure loss) d = 11 runs of the MILP decoders.
+# The MILP and the matching decoders of identical physics share one config per family (paired
+# samples; see specs/README.md); the Envelope-Matching weights come from
+# specs/envelope_matching_tuning.toml.
+schema = "atomloss.spec/1"
+description = "small_error_rate campaign (generated from specs/small_error_rate.toml)"
+out = "configs/small_error_rate/{family}/{variant}/{composition}{dset.suffix}.toml"
+manifest = "configs/small_error_rate/manifest.txt"
+combine_axes_into_decoders = ["decoder"]
+
+[tables]
+grids = "tables/small_error_rate_grids.toml"  # exact p grids of the campaign
+weights = "tables/envelope_matching_weights.toml"  # Envelope-Matching weights (atomloss tune --table)
+
+[base]
+meta.tags.campaign = "small_error_rate"
+sampling = { seed = 48, shots_per_pattern = 1 }
+stopping = { min_errors = 300, first_loop_shots = 20000, growth = 1.5, max_loop_shots = 40000 }
+sweep.p = { lookup = "grids", key = ["{variant}", "{composition}"] }
+
+# MILP and matching decoders in separate configs: the matching configs carry the tuned
+# Envelope-Matching weights, so filling them in changes only those configs.
+[axes.family]
+milp = {}
+matching = {}
+
+[axes.variant]
+swap = { code = { variant = "SWAP", x_order = ["N0", "N3"], z_order = ["Z0", "Z3"] } }
+mid_swap = { code = { variant = "MIDSWAP", x_order = ["N0", "N3"], z_order = ["Z0", "Z3"] } }
+meteor = { code = { variant = "METEOR" } }
+meteor_swap = { code = { variant = "METEORSWAP" } }
+teleportation = { code = { variant = "ROTATED", experiment = "TELEPORTATION" } }
+teleportation_no_idling = { code = { variant = "ROTATED", experiment = "TELEPORTATION" } }
+transversal = { code = { variant = "MIDSWAP", experiment = "TRANSVERSAL_CNOT", bases = ["Z", "Z"], x_order = ["N0", "N3"], z_order = ["Z0", "Z3"] } }
+
+[axes.composition]
+type = "pauli_loss_mix"  # Pauli fields X (1e-8 for X = 0), loss fields Y/2
+pauli = [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
+
+[axes.dset]
+base = { sweep.distances = [3, 5, 7], vars.suffix = "" }
+d9 = { sweep.distances = [9], vars.suffix = "_d9" }
+d11 = { sweep.distances = [11], vars.suffix = "_d11" }
+
+[axes.decoder]
+envelope_mle = { decoders.envelope_mle = { type = "envelope_mle", envelope = "pauli", time_limit = 60.0, mip_gap = 0.01 } }
+average_mle = { decoders.average_mle = { type = "average_mle", time_limit = 60.0, mip_gap = 0.01 } }
+marginal_matching = { decoders.marginal_matching = { type = "marginal_matching", detectors = ["Z_0"] } }
+envelope_matching = { decoders.envelope_matching = { type = "envelope_matching", envelope = "pauli", scale = 1.0, detectors = ["Z_0"], weights = { lookup = "weights", key = ["large_distance", "{variant}", "{composition}", "d{d}"], select = ["w_time", "w_space"], per_distance = true, optional = true } } }
+
+# Each family holds its own decoders.
+[[exclude]]
+family = ["milp"]
+decoder = ["marginal_matching", "envelope_matching"]
+
+[[exclude]]
+family = ["matching"]
+decoder = ["envelope_mle", "average_mle"]
+
+# MILP decoders: memory variants and teleportation; matching decoders: Swap, Mid-SWAP, transversal,
+# d = 3, 5, 7 only.
+[[exclude]]
+decoder = ["envelope_mle", "average_mle"]
+variant = ["transversal"]
+
+[[exclude]]
+decoder = ["marginal_matching", "envelope_matching"]
+variant = ["meteor", "meteor_swap", "teleportation", "teleportation_no_idling"]
+
+[[exclude]]
+decoder = ["marginal_matching", "envelope_matching"]
+dset = ["d9", "d11"]
+
+# d = 9: Swap and Mid-SWAP; d = 11: pure loss on the four memory variants (the Meteor variants
+# have no d = 3, 5, 7 configs in this campaign).
+[[exclude]]
+variant = ["meteor", "meteor_swap", "teleportation", "teleportation_no_idling", "transversal"]
+dset = ["d9"]
+
+[[exclude]]
+variant = ["teleportation", "teleportation_no_idling", "transversal"]
+dset = ["d11"]
+
+[[exclude]]
+composition = ["p0.1_l0.9", "p0.2_l0.8", "p0.3_l0.7", "p0.4_l0.6", "p0.5_l0.5", "p0.6_l0.4", "p0.7_l0.3", "p0.8_l0.2", "p0.9_l0.1", "p1.0_l0.0"]
+dset = ["d11"]
+
+[[exclude]]
+variant = ["meteor", "meteor_swap"]
+dset = ["base"]
+
+[[override]]
+when = { variant = ["teleportation_no_idling"] }
+set = { "noise.idle_pauli" = 0.0, "noise.idle_loss" = 0.0 }
+
+[[override]]
+when = { variant = ["transversal"] }
+set = { "decoders.*.detectors" = ["Z_1"], "decoders.*.observable" = "Z_1" }
+
+# Seed override: these points use seed 49 (the base seed is 48).
+[[override]]
+when = { variant = ["transversal"], composition = ["p0.1_l0.9", "p0.3_l0.7", "p0.4_l0.6"] }
+set = { "sampling.seed" = 49 }

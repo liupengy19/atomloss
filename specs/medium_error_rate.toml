@@ -1,0 +1,96 @@
+# Medium error rates: every decoder on the memory variants (Swap, Mid-SWAP, Meteor, Meteor-Swap) and
+# the Mid-SWAP transversal CNOT, over the Pauli/loss mix pX_lY, at p well below threshold.
+# The MILP and the matching decoders of identical physics, sweep and stopping share one config per
+# family (paired samples; see specs/README.md); the Envelope-Matching weights come from
+# specs/envelope_matching_tuning.toml.
+schema = "atomloss.spec/1"
+description = "medium_error_rate campaign (generated from specs/medium_error_rate.toml)"
+out = "configs/medium_error_rate/{family}/{variant}/{composition}{dset.suffix}.toml"
+manifest = "configs/medium_error_rate/manifest.txt"
+combine_axes_into_decoders = ["decoder"]
+
+[tables]
+grids = "tables/medium_error_rate_grids.toml"  # exact p grids of the campaign
+weights = "tables/envelope_matching_weights.toml"  # Envelope-Matching weights (atomloss tune --table)
+
+[base]
+meta.tags.campaign = "medium_error_rate"
+sampling = { seed = 48, shots_per_pattern = 1 }
+stopping = { min_errors = 300, first_loop_shots = 20000, growth = 1.5, max_loop_shots = 40000 }
+sweep.p = { lookup = "grids", key = ["{variant}", "{composition}"] }
+
+# MILP and matching decoders in separate configs: the matching configs carry the tuned
+# Envelope-Matching weights, so filling them in changes only those configs.
+[axes.family]
+milp = {}
+matching = {}
+
+[axes.variant]
+swap = { code = { variant = "SWAP", x_order = ["N0", "N3"], z_order = ["Z0", "Z3"] } }
+mid_swap = { code = { variant = "MIDSWAP", x_order = ["N0", "N3"], z_order = ["Z0", "Z3"] } }
+meteor = { code = { variant = "METEOR" } }
+meteor_swap = { code = { variant = "METEORSWAP" } }
+transversal = { code = { variant = "MIDSWAP", experiment = "TRANSVERSAL_CNOT", bases = ["Z", "Z"], x_order = ["N0", "N3"], z_order = ["Z0", "Z3"] } }
+
+[axes.composition]
+type = "pauli_loss_mix"  # Pauli fields X (1e-8 for X = 0), loss fields Y/2
+pauli = [0.0, 0.001, 0.01, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
+
+[axes.dset]
+base = { sweep.distances = [3, 5, 7], vars.suffix = "" }
+d9 = { sweep.distances = [9], vars.suffix = "_d9" }
+
+[axes.decoder]
+envelope_mle = { decoders.envelope_mle = { type = "envelope_mle", envelope = "pauli", time_limit = 60.0, mip_gap = 0.01 } }
+average_mle = { decoders.average_mle = { type = "average_mle", time_limit = 60.0, mip_gap = 0.01 } }
+marginal_matching = { decoders.marginal_matching = { type = "marginal_matching", detectors = ["Z_0"] } }
+envelope_matching = { decoders.envelope_matching = { type = "envelope_matching", envelope = "pauli", scale = 1.0, detectors = ["Z_0"], weights = { lookup = "weights", key = ["large_distance", "{variant}", "{composition}", "d{d}"], select = ["w_time", "w_space"], per_distance = true, optional = true } } }
+
+# Each family holds its own decoders.
+[[exclude]]
+family = ["milp"]
+decoder = ["marginal_matching", "envelope_matching"]
+
+[[exclude]]
+family = ["matching"]
+decoder = ["envelope_mle", "average_mle"]
+
+# The MILP decoders run the four memory variants, the matching decoders Swap, Mid-SWAP and the
+# transversal CNOT; only the MILP decoders run the near-pure-loss mixes and the d = 9 siblings.
+[[exclude]]
+decoder = ["envelope_mle", "average_mle"]
+variant = ["transversal"]
+
+[[exclude]]
+decoder = ["marginal_matching", "envelope_matching"]
+variant = ["meteor", "meteor_swap"]
+
+[[exclude]]
+decoder = ["marginal_matching", "envelope_matching"]
+composition = ["p0.001_l0.999", "p0.01_l0.99"]
+
+[[exclude]]
+decoder = ["marginal_matching", "envelope_matching"]
+dset = ["d9"]
+
+# Meteor variants and the near-pure-loss mixes sweep d = 3..9 in one config (no _d9 sibling).
+[[exclude]]
+variant = ["meteor", "meteor_swap"]
+dset = ["d9"]
+
+[[exclude]]
+composition = ["p0.001_l0.999", "p0.01_l0.99"]
+dset = ["d9"]
+
+[[override]]
+when = { variant = ["meteor", "meteor_swap"] }
+set = { "sweep.distances" = [3, 5, 7, 9] }
+
+[[override]]
+when = { composition = ["p0.001_l0.999", "p0.01_l0.99"] }
+set = { "sweep.distances" = [3, 5, 7, 9] }
+
+# Transversal CNOT: decode patch 1 (its Z detectors and logical observable).
+[[override]]
+when = { variant = ["transversal"] }
+set = { "decoders.*.detectors" = ["Z_1"], "decoders.*.observable" = "Z_1" }

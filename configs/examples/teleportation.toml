@@ -1,0 +1,36 @@
+# Teleportation memory on ROTATED patches: three patches, d teleportation cycles.
+# The protocol fixes its own bases (Z, X, Z) and cycle count, so [code] has neither
+# `bases` nor `rounds_per_distance`.
+schema = "atomloss/1"
+
+[meta]
+description = "Teleportation memory (ROTATED), MLE decoders"
+tags = { campaign = "examples", composition = "p0.8_l0.2" }
+
+[code]
+variant = "ROTATED"
+experiment = "TELEPORTATION"
+
+[noise]
+reset = 0.8
+gate1 = 0.8
+gate2 = 0.8
+measure = 0.8
+idle_pauli = 0.8
+loss = 0.1
+idle_loss = 0.1
+herald_flip = 0.1
+
+[sweep]
+distances = [5, 7]
+p = [0.007903046822778675, 0.008458602378334231, 0.009014157933889787, 0.009569713489445342, 0.010125269045000898]
+
+[sampling]
+seed = 48
+
+[decoders.avg]
+type = "average_mle"
+
+[decoders.mle]
+type = "envelope_mle"
+envelope = "pauli"

@@ -1,0 +1,73 @@
+schema = "atomloss/1"
+
+[meta]
+name = "p0.8_l0.2"
+description = "large_distance campaign (generated from specs/large_distance.toml)"
+tags = { campaign = "large_distance", variant = "swap", composition = "p0.8_l0.2", pauli_share = 0.8, loss_share = 0.2 }
+
+[code]
+variant = "SWAP"
+experiment = "MEMORY"
+bases = ["Z"]
+rounds_per_distance = 3
+x_order = ["N0", "N3"]
+z_order = ["Z0", "Z3"]
+refill = "UPON_MEASUREMENT"
+
+[noise]
+reset = 0.8
+gate1 = 0.8
+gate2 = 0.8
+measure = 0.8
+idle_pauli = 0.8
+loss = 0.1
+idle_loss = 0.1
+herald_flip = 0.1
+
+[sweep]
+distances = [3, 5, 7, 9, 11, 13]
+p = [0.007160493827160493, 0.007716049382716049, 0.008271604938271605, 0.00882716049382716, 0.009382716049382714]
+
+[sampling]
+seed = 48
+shots_per_pattern = 1
+block_patterns = 4096
+patterns = { type = "BERNOULLI" }
+
+[stopping]
+min_errors = 300
+min_loops = 1
+first_loop_shots = 10000
+growth = 1.5
+max_loop_shots = 40000
+max_shots = 100000000
+max_seconds = 0.0
+
+[ablation]
+loss_on_data = true
+loss_on_ancilla = true
+exclude_boundary_loss = []
+x_error_instead_of_depolarize = false
+noiseless_init = false
+noiseless_final_round = false
+pauli_free_sampling = false
+
+[decoders.marginal_matching]
+type = "marginal_matching"
+detectors = ["Z_0"]
+observable = ""
+
+[decoders.envelope_matching]
+type = "envelope_matching"
+detectors = ["Z_0"]
+observable = ""
+envelope = "pauli"
+scale = 1.0
+weights = {}
+
+[runtime]
+workers = 0
+chunk_seconds = 30.0
+save_shots = false
+save_syndromes = false
+log_level = "INFO"

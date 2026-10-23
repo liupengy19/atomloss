@@ -1,0 +1,49 @@
+# A tiny d=3 run for smoke tests and tutorials: finishes in seconds to minutes on a laptop.
+# MIDSWAP with alternating CNOT orders keeps the Envelope-MLE pattern tables small; ROTATED memory
+# (a lost data atom stays lost until the final readout) and SWAP / MIDSWAP with a fixed order
+# exceed the Envelope-MLE pattern limit.
+schema = "atomloss/1"
+
+[meta]
+description = "Quick d=3 MIDSWAP memory run"
+
+[code]
+variant = "MIDSWAP"
+x_order = ["N0", "N3"]
+z_order = ["Z0", "Z3"]
+
+[noise]
+reset = 0.5
+gate1 = 0.5
+gate2 = 0.5
+measure = 0.5
+idle_pauli = 0.5
+loss = 0.25
+idle_loss = 0.25
+herald_flip = 0.25
+
+[sweep]
+distances = [3]
+p = [0.005, 0.01]
+
+[sampling]
+seed = 1
+block_patterns = 256
+
+[stopping]
+min_errors = 50
+first_loop_shots = 2000
+max_loop_shots = 4000
+max_shots = 20000
+
+[decoders.naive]
+type = "naive_matching"
+detectors = ["Z_0"]
+
+[decoders.mle]
+type = "envelope_mle"
+time_limit = 10.0
+
+[runtime]
+workers = 4
+chunk_seconds = 10.0

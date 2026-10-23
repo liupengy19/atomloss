@@ -1,0 +1,81 @@
+schema = "atomloss/1"
+
+[meta]
+name = "p0.5_l0.5"
+description = "small_error_rate campaign (generated from specs/small_error_rate.toml)"
+tags = { campaign = "small_error_rate", family = "milp", variant = "swap", composition = "p0.5_l0.5", pauli_share = 0.5, loss_share = 0.5, dset = "base" }
+
+[code]
+variant = "SWAP"
+experiment = "MEMORY"
+bases = ["Z"]
+rounds_per_distance = 3
+x_order = ["N0", "N3"]
+z_order = ["Z0", "Z3"]
+refill = "UPON_MEASUREMENT"
+
+[noise]
+reset = 0.5
+gate1 = 0.5
+gate2 = 0.5
+measure = 0.5
+idle_pauli = 0.5
+loss = 0.25
+idle_loss = 0.25
+herald_flip = 0.25
+
+[sweep]
+distances = [3, 5, 7]
+p = [0.007644444444444444, 0.008711111111111112, 0.009777777777777778, 0.010844444444444443, 0.011777777777777778]
+
+[sampling]
+seed = 48
+shots_per_pattern = 1
+block_patterns = 4096
+patterns = { type = "BERNOULLI" }
+
+[stopping]
+min_errors = 300
+min_loops = 1
+first_loop_shots = 20000
+growth = 1.5
+max_loop_shots = 40000
+max_shots = 100000000
+max_seconds = 0.0
+
+[ablation]
+loss_on_data = true
+loss_on_ancilla = true
+exclude_boundary_loss = []
+x_error_instead_of_depolarize = false
+noiseless_init = false
+noiseless_final_round = false
+pauli_free_sampling = false
+
+[decoders.envelope_mle]
+type = "envelope_mle"
+detectors = []
+observable = ""
+envelope = "pauli"
+time_limit = 60.0
+mip_gap = 0.01
+work_limit = 0.0
+hard_timeout = 0.0
+gurobi_params = {}
+
+[decoders.average_mle]
+type = "average_mle"
+detectors = []
+observable = ""
+time_limit = 60.0
+mip_gap = 0.01
+work_limit = 0.0
+hard_timeout = 0.0
+gurobi_params = {}
+
+[runtime]
+workers = 0
+chunk_seconds = 30.0
+save_shots = false
+save_syndromes = false
+log_level = "INFO"

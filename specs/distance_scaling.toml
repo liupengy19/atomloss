@@ -1,0 +1,26 @@
+# Distance scaling: Envelope-MLE and Average-MLE on Swap and Mid-SWAP memory at one p (0.015) for
+# d = 3, 5, 7, 9 (the error suppression factor Lambda), at two Pauli/loss mixes. Both decoders
+# share one config (paired samples).
+schema = "atomloss.spec/1"
+description = "distance_scaling campaign (generated from specs/distance_scaling.toml)"
+out = "configs/distance_scaling/{variant}/{composition}.toml"
+manifest = "configs/distance_scaling/manifest.txt"
+combine_axes_into_decoders = ["decoder"]
+
+[base]
+meta.tags.campaign = "distance_scaling"
+sampling = { seed = 48, shots_per_pattern = 1 }
+stopping = { min_errors = 300, first_loop_shots = 20000, growth = 1.5, max_loop_shots = 40000 }
+sweep = { distances = [3, 5, 7, 9], p = [0.015] }
+
+[axes.variant]
+swap = { code = { variant = "SWAP", x_order = ["N0", "N3"], z_order = ["Z0", "Z3"] } }
+mid_swap = { code = { variant = "MIDSWAP", x_order = ["N0", "N3"], z_order = ["Z0", "Z3"] } }
+
+[axes.composition]
+type = "pauli_loss_mix"  # Pauli fields X, loss fields Y/2
+pauli = [0.1, 0.5]
+
+[axes.decoder]
+envelope_mle = { decoders.envelope_mle = { type = "envelope_mle", envelope = "pauli", time_limit = 60.0, mip_gap = 0.01 } }
+average_mle = { decoders.average_mle = { type = "average_mle", time_limit = 60.0, mip_gap = 0.01 } }

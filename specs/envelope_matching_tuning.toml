@@ -1,0 +1,44 @@
+# Envelope-Matching weight tuning: one config per search, variant and Pauli/loss mix pX_lY, each a
+# single p (tables/envelope_matching_tuning_points.toml). 'atomloss tune' (not 'atomloss batch')
+# runs these configs and collects the weights into tables/envelope_matching_weights.toml, keyed by
+# the tags search, variant and composition. specs/near_threshold.toml reads the near_threshold
+# search (d = 5, 7, 9); specs/large_distance.toml reads the large_distance search of Swap and
+# Mid-SWAP (d = 3..13), and specs/medium_error_rate.toml and specs/small_error_rate.toml read it
+# for Swap, Mid-SWAP and the transversal CNOT at d = 3, 5, 7 (see specs/README.md). Physics and
+# decoder are those of the campaigns' Envelope-Matching configs, without weights.
+schema = "atomloss.spec/1"
+description = "envelope_matching_tuning campaign (generated from specs/envelope_matching_tuning.toml)"
+out = "configs/envelope_matching_tuning/{search}/{variant}/{composition}.toml"
+manifest = "configs/envelope_matching_tuning/manifest.txt"
+
+[tables]
+points = "tables/envelope_matching_tuning_points.toml"  # the tuned p per config
+
+[base]
+meta.tags.campaign = "envelope_matching_tuning"
+sampling = { seed = 48, shots_per_pattern = 1 }
+sweep.p = { lookup = "points", key = ["{search}", "{variant}", "{composition}"] }
+decoders.envelope_matching = { type = "envelope_matching", envelope = "pauli", scale = 1.0, detectors = ["Z_0"] }
+
+[axes.search]
+large_distance = { sweep.distances = [3, 5, 7, 9, 11, 13] }
+near_threshold = { sweep.distances = [5, 7, 9] }
+
+[axes.variant]
+swap = { code = { variant = "SWAP", x_order = ["N0", "N3"], z_order = ["Z0", "Z3"] } }
+mid_swap = { code = { variant = "MIDSWAP", x_order = ["N0", "N3"], z_order = ["Z0", "Z3"] } }
+transversal = { code = { variant = "MIDSWAP", experiment = "TRANSVERSAL_CNOT", bases = ["Z", "Z"], x_order = ["N0", "N3"], z_order = ["Z0", "Z3"] } }
+
+[axes.composition]
+type = "pauli_loss_mix"  # Pauli fields X (1e-8 for X = 0), loss fields Y/2
+pauli = [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
+
+# The transversal CNOT search covers d = 3..9.
+[[override]]
+when = { search = ["large_distance"], variant = ["transversal"] }
+set = { "sweep.distances" = [3, 5, 7, 9] }
+
+# Transversal CNOT: decode patch 1 (its Z detectors and logical observable).
+[[override]]
+when = { variant = ["transversal"] }
+set = { "decoders.*.detectors" = ["Z_1"], "decoders.*.observable" = "Z_1" }

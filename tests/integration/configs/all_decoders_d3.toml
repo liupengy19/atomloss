@@ -1,0 +1,62 @@
+# d=3 MIDSWAP memory with loss, decoded by all five decoders on the same shots (integration tests).
+schema = "atomloss/1"
+
+[meta]
+description = "d=3 MIDSWAP memory, half Pauli / half loss noise, all five decoders"
+
+[code]
+variant = "MIDSWAP"
+experiment = "MEMORY"
+bases = ["Z"]
+rounds_per_distance = 3
+x_order = ["N0", "N3"]
+z_order = ["Z0", "Z3"]
+
+[noise]
+reset = 0.5
+gate1 = 0.5
+gate2 = 0.5
+measure = 0.5
+idle_pauli = 0.5
+loss = 0.25
+idle_loss = 0.25
+herald_flip = 0.25
+
+[sweep]
+distances = [3]
+p = [0.008, 0.014]
+
+[sampling]
+seed = 2024
+block_patterns = 256
+
+[stopping]
+min_errors = 100
+first_loop_shots = 1000
+growth = 2.0
+max_loop_shots = 2000
+max_shots = 5000
+
+[decoders.mle]
+type = "envelope_mle"
+envelope = "pauli"
+
+[decoders.avg]
+type = "average_mle"
+
+[decoders.em]
+type = "envelope_matching"
+envelope = "pauli"
+detectors = ["Z_0"]
+weights = { d3 = [0.1, 0.5] }
+
+[decoders.marg]
+type = "marginal_matching"
+detectors = ["Z_0"]
+
+[decoders.naive]
+type = "naive_matching"
+detectors = ["Z_0"]
+
+[runtime]
+chunk_seconds = 2.0

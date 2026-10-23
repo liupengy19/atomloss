@@ -1,0 +1,71 @@
+schema = "atomloss/1"
+
+[meta]
+name = "p0.0_l1.0"
+description = "near_threshold campaign (generated from specs/near_threshold.toml)"
+tags = { campaign = "near_threshold", decoder = "envelope_mle", variant = "meteor", composition = "p0.0_l1.0", pauli_share = 0.0, loss_share = 1.0, dset = "base" }
+
+[code]
+variant = "METEOR"
+experiment = "MEMORY"
+bases = ["Z"]
+rounds_per_distance = 3
+x_order = ["N0"]
+z_order = ["Z0"]
+refill = "UPON_MEASUREMENT"
+
+[noise]
+reset = 1e-08
+gate1 = 1e-08
+gate2 = 1e-08
+measure = 1e-08
+idle_pauli = 1e-08
+loss = 0.5
+idle_loss = 0.5
+herald_flip = 0.5
+
+[sweep]
+distances = [5, 7, 9]
+p = [0.04215652110753331, 0.04375652107553331, 0.04535652104353331, 0.04695652101153332, 0.048556520979533314]
+
+[sampling]
+seed = 48
+shots_per_pattern = 1
+block_patterns = 4096
+patterns = { type = "BERNOULLI" }
+
+[stopping]
+min_errors = 300
+min_loops = 1
+first_loop_shots = 20000
+growth = 1.5
+max_loop_shots = 40000
+max_shots = 100000000
+max_seconds = 0.0
+
+[ablation]
+loss_on_data = true
+loss_on_ancilla = true
+exclude_boundary_loss = []
+x_error_instead_of_depolarize = false
+noiseless_init = false
+noiseless_final_round = false
+pauli_free_sampling = false
+
+[decoders.envelope_mle]
+type = "envelope_mle"
+detectors = []
+observable = ""
+envelope = "pauli"
+time_limit = 60.0
+mip_gap = 0.01
+work_limit = 0.0
+hard_timeout = 0.0
+gurobi_params = {}
+
+[runtime]
+workers = 0
+chunk_seconds = 30.0
+save_shots = false
+save_syndromes = false
+log_level = "INFO"
