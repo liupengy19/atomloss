@@ -11,10 +11,18 @@ import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, fields
 from types import MappingProxyType
-from typing import Any, NoReturn
+from typing import Any, Literal, NoReturn
 
-from atomloss.config.enums import DecoderType, Envelope
-from atomloss.config.schema import ConfigError, FrozenMap, as_tuple, dump_fields, finite_float
+from atomloss.config.enums import DecoderType, Envelope, EnvelopeBPMode
+from atomloss.config.schema import (
+    ConfigError,
+    FrozenMap,
+    as_tuple,
+    dump_fields,
+    field_default,
+    finite_float,
+    parse_tag,
+)
 
 DEFAULT_MATCHING_WEIGHTS = (0.1, 0.5)  # Envelope-Matching (w_time, w_space) for unlisted d
 MAX_MATCHING_WEIGHT = 10.0
@@ -35,6 +43,33 @@ def _float_field(obj: object, name: str, ok: Callable[[float], bool], rule: str)
     object.__setattr__(obj, name, value)
     if not ok(value):
         _fail(f"must satisfy {rule}, got {value!r}", name)
+
+
+def _int_field(obj: object, name: str, minimum: int, maximum: int | None = None) -> None:
+    """Integer field ``name`` (bool rejected) in ``[minimum, maximum]``."""
+    value = getattr(obj, name)
+    if not isinstance(value, int) or isinstance(value, bool):
+        _fail(f"expected an integer, got {value!r}", name)
+    if value < minimum or (maximum is not None and value > maximum):
+        rule = f">= {minimum}" if maximum is None else f"in [{minimum}, {maximum}]"
+        _fail(f"must be {rule}, got {value}", name)
+
+
+def _bool_field(obj: object, name: str) -> None:
+    if not isinstance(getattr(obj, name), bool):
+        _fail(f"expected a bool, got {getattr(obj, name)!r}", name)
+
+
+def _choice_field(obj: object, name: str, choices: tuple[str, ...]) -> None:
+    value = getattr(obj, name)
+    if value not in choices or not isinstance(value, str):
+        listed = ", ".join(repr(c) for c in choices)
+        _fail(f"must be one of {listed}, got {value!r}", name)
+
+
+def detector_bases(tags: tuple[str, ...]) -> set[str]:
+    """The bases of detector tags (``"Z_0"`` -> ``"Z"``; a tag of another form is its own)."""
+    return {parsed[0].value if (parsed := parse_tag(tag)) else tag for tag in tags}
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -186,12 +221,149 @@ class NaiveMatchingConfig(DecoderBase):
     type: DecoderType = DecoderType.NAIVE_MATCHING
 
 
+# Envelope-BP options and the modes that use them (every other option must keep its default).
+_BELIEF_OPTIONS = frozenset(
+    {
+        "iterations",
+        "exactly_one",
+        "null_class",
+        "edge_weight",
+        "damping",
+        "unflagged_prior",
+        "unflagged_factors",
+        "min_sum",
+        "min_sum_alpha",
+    }
+)
+_RELAY_OPTIONS = frozenset(
+    {
+        "relay_legs",
+        "relay_iterations",
+        "gamma0",
+        "gamma_min",
+        "gamma_max",
+        "relay_stop_converged",
+        "relay_seed",
+    }
+)
+_ICM_OPTIONS = frozenset({"null_class", "icm_objective", "icm_sweeps"})
+ENVELOPE_BP_OPTIONS: Mapping[EnvelopeBPMode, frozenset[str]] = MappingProxyType(
+    {
+        EnvelopeBPMode.BELIEF_MATCHING: _BELIEF_OPTIONS,
+        EnvelopeBPMode.Z_BELIEF_MATCHING: _BELIEF_OPTIONS,
+        EnvelopeBPMode.RELAY: (_BELIEF_OPTIONS - {"exactly_one"}) | _RELAY_OPTIONS,
+        EnvelopeBPMode.ICM: _ICM_OPTIONS | {"iterations", "min_sum", "min_sum_alpha"},
+        EnvelopeBPMode.PRIOR_ICM: _ICM_OPTIONS,
+        EnvelopeBPMode.PRIOR_MARGINAL: frozenset({"null_class", "edge_weight"}),
+        EnvelopeBPMode.ORACLE: frozenset(),
+    }
+)
+_ENVELOPE_BP_COMMON = ("matching_detectors", "envelope", "mode")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class EnvelopeBPConfig(DecoderBase):
+    """Envelope-BP: belief propagation with one exactly-one factor per heralded measurement, then
+    matching on the ``matching_detectors`` with the posterior weights (BeliefMatching).
+
+    Options that ``mode`` does not use (``ENVELOPE_BP_OPTIONS``) must keep their defaults and are
+    left out of the normalized table.
+    """
+
+    type: DecoderType = DecoderType.ENVELOPE_BP
+    matching_detectors: tuple[str, ...] = ("Z_0",)  # detector tags of the matching graph
+    envelope: Envelope = Envelope.PAULI
+    mode: EnvelopeBPMode = EnvelopeBPMode.BELIEF_MATCHING
+    iterations: int = 10  # BP iterations (flooding schedule; stops early once converged)
+    exactly_one: bool = True  # False: every row an independent prior (OR relaxation)
+    null_class: bool = True  # a heralded measurement may be a false herald (herald_flip)
+    edge_weight: Literal["neg_log", "llr"] = "neg_log"  # matching weight of a posterior q
+    damping: float = 0.0  # factor-to-row messages: (1 - damping) new + damping old
+    unflagged_prior: bool = False  # static prior of the rows of unheralded losses
+    unflagged_factors: bool = False  # an exactly-one-or-none factor per unheralded measurement
+    min_sum: bool = False  # normalized min-sum check updates instead of sum-product
+    min_sum_alpha: float = 1.0  # min-sum normalization
+    relay_legs: int = 16  # relay: memory-BP legs after the first
+    relay_iterations: int = 30  # relay: iterations per leg
+    gamma0: float = 0.0  # relay: memory strength of the first leg
+    gamma_min: float = 0.0  # relay: per-variable memory strengths ~ U[gamma_min, gamma_max]
+    gamma_max: float = 0.5
+    relay_stop_converged: int = 0  # relay: stop after this many converged legs; 0 = never
+    relay_seed: int = 0  # relay: seed of the memory strengths (mixed with the shot's content)
+    icm_objective: Literal["pattern", "class"] = "pattern"  # class search: the cost of a choice
+    icm_sweeps: int = 1  # class search: coordinate-descent sweeps
+
+    @staticmethod
+    def inapplicable_keys(mode: EnvelopeBPMode) -> dict[str, str]:
+        """Options that ``mode`` does not use -> reason."""
+        used = ENVELOPE_BP_OPTIONS[mode]
+        skip = {f.name for f in fields(DecoderBase)} | set(_ENVELOPE_BP_COMMON) | used
+        return {
+            f.name: f"not used by mode {mode.value!r}"
+            for f in fields(EnvelopeBPConfig)
+            if f.name not in skip
+        }
+
+    def _check(self) -> None:
+        tags = as_tuple(self.matching_detectors, ("matching_detectors",))
+        for i, tag in enumerate(tags):
+            if not isinstance(tag, str) or not tag:
+                _fail(f"expected a non-empty tag, got {tag!r}", f"matching_detectors[{i}]")
+        if len(set(tags)) != len(tags):
+            _fail(f"entries must be unique, got {list(tags)}", "matching_detectors")
+        if len(detector_bases(tags)) != 1:
+            reason = (
+                "the matching graph needs detectors of a single basis, e.g. ['Z_0'] "
+                f"(got {list(tags) or 'none'})"
+            )
+            _fail(reason, "matching_detectors")
+        object.__setattr__(self, "matching_detectors", tuple(sorted(tags)))
+        if not isinstance(self.envelope, Envelope):
+            _fail(f"expected an Envelope, got {self.envelope!r}", "envelope")
+        if not isinstance(self.mode, EnvelopeBPMode):
+            _fail(f"expected an EnvelopeBPMode, got {self.mode!r}", "mode")
+        for name in ("exactly_one", "null_class", "unflagged_prior", "unflagged_factors"):
+            _bool_field(self, name)
+        _bool_field(self, "min_sum")
+        _int_field(self, "iterations", 1)
+        _int_field(self, "relay_legs", 0)
+        _int_field(self, "relay_iterations", 1)
+        _int_field(self, "relay_stop_converged", 0)
+        _int_field(self, "relay_seed", 0, 2**63 - 1)
+        _int_field(self, "icm_sweeps", 1)
+        _choice_field(self, "edge_weight", ("neg_log", "llr"))
+        _choice_field(self, "icm_objective", ("pattern", "class"))
+        _float_field(self, "damping", lambda v: 0 <= v < 1, "0 <= damping < 1")
+        _float_field(self, "min_sum_alpha", lambda v: 0 < v <= 1, "0 < min_sum_alpha <= 1")
+        for name in ("gamma0", "gamma_min", "gamma_max"):
+            _float_field(self, name, lambda v: -1 <= v <= 1, f"-1 <= {name} <= 1")
+        if self.gamma_min > self.gamma_max:
+            _fail(f"must be <= gamma_max = {self.gamma_max!r}, got {self.gamma_min!r}", "gamma_min")
+        for name, reason in self.inapplicable_keys(self.mode).items():
+            if getattr(self, name) != field_default(EnvelopeBPConfig, name):
+                _fail(reason, name)
+        if self.unflagged_factors and not self.exactly_one:
+            _fail(
+                "needs exactly_one = true (the OR relaxation has no factors)", "unflagged_factors"
+            )
+        if not self.min_sum and self.min_sum_alpha != field_default(
+            EnvelopeBPConfig, "min_sum_alpha"
+        ):
+            _fail("only used with min_sum = true", "min_sum_alpha")
+
+    def to_dict(self) -> dict[str, Any]:
+        """Normalized table without the options that ``mode`` does not use."""
+        skip = self.inapplicable_keys(self.mode)
+        return {k: v for k, v in DecoderBase.to_dict(self).items() if k not in skip}
+
+
 DecoderConfig = (
     EnvelopeMLEConfig
     | AverageMLEConfig
     | EnvelopeMatchingConfig
     | MarginalMatchingConfig
     | NaiveMatchingConfig
+    | EnvelopeBPConfig
 )
 
 DECODER_CONFIGS: Mapping[DecoderType, type[DecoderConfig]] = MappingProxyType(
@@ -201,5 +373,6 @@ DECODER_CONFIGS: Mapping[DecoderType, type[DecoderConfig]] = MappingProxyType(
         DecoderType.ENVELOPE_MATCHING: EnvelopeMatchingConfig,
         DecoderType.MARGINAL_MATCHING: MarginalMatchingConfig,
         DecoderType.NAIVE_MATCHING: NaiveMatchingConfig,
+        DecoderType.ENVELOPE_BP: EnvelopeBPConfig,
     }
 )

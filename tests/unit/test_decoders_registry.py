@@ -58,6 +58,7 @@ def test_module_names_follow_decoder_types() -> None:
     assert set(DECODER_MODULES) == set(DecoderType)
     assert DECODER_MODULES[DecoderType.NAIVE_MATCHING] == "atomloss.decoders.naive_matching"
     assert DECODER_MODULES[DecoderType.ENVELOPE_MLE] == "atomloss.decoders.envelope_mle"
+    assert DECODER_MODULES[DecoderType.ENVELOPE_BP] == "atomloss.decoders.envelope_bp"
 
 
 def test_prepare_dispatches_and_checks_filters() -> None:

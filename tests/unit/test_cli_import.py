@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-HEAVY = ("numpy", "scipy", "stim", "pymatching", "gurobipy", "matplotlib", "tomli_w")
+HEAVY = ("numpy", "scipy", "stim", "pymatching", "numba", "gurobipy", "matplotlib", "tomli_w")
 
 
 def test_parsers_are_light() -> None:

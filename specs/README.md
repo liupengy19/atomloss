@@ -37,10 +37,12 @@ script of every paper item; each script's docstring names the campaigns it reads
 | `envelope_ablation` | 2 | combined (2 envelopes) | `{variant}` |
 | `solver_sensitivity` | 4 | combined (2 time limits) | `{composition}` |
 | `envelope_matching_tuning` | 66 | one (Envelope-Matching, untuned) | `{search}/{variant}/{composition}` |
+| `envelope_bp` | 12 | combined per study (2–12) | `{study}/{composition}` |
 
 `envelope_matching_tuning` holds the weight searches, which `atomloss tune` runs instead of
-`atomloss batch` (see [Envelope-Matching weights](#envelope-matching-weights)). Four campaigns
-answer single questions of the paper:
+`atomloss batch` (see [Envelope-Matching weights](#envelope-matching-weights)). `envelope_bp` is
+not a paper campaign (see [below](#envelope-bp)). Four campaigns answer single questions of the
+paper:
 
 - `configuration_cube`: Envelope-MLE and Average-MLE at pure loss, p = 0.02, d = 9 and 11, on the
   four memory schedules (Swap, Mid-SWAP, Meteor, Meteor-Swap).
@@ -92,23 +94,47 @@ configs only, so the MILP results stay current. near_threshold keeps one decoder
 each decoder's p grid is centred on its own threshold (and some seeds differ), so the configs do not
 share physics points.
 
+### Envelope-BP
+
+`envelope_bp` compares Envelope-BP (`type = "envelope_bp"`, a decoder that is not in the paper)
+with Envelope-Matching on Mid-SWAP memory with alternating orders: compositions `p0.0_l1.0`,
+`p0.2_l0.8` and `p0.5_l0.5` at p = 0.02, 0.0131 and 0.008 (one p each), 3d rounds, and a fixed
+budget per point of 50,000 loss patterns × 2 shots (`shots_per_pattern = 2`, `min_errors = 0`,
+one loop of 100,000 shots). The `study` axis splits it into four directories, each with the
+decoders it compares paired in one file; seed and physics are the same everywhere, so the studies
+decode the same shots at their common distances:
+
+| Study | d | Decoders |
+|---|---|---|
+| `main` | 5, 7, 9 | `envelope_matching` (tuned, `large_distance` search), `envelope_matching_default` ((0.1, 0.5) at every d), `envelope_bp` (defaults), `envelope_bp_or` (`exactly_one = false`), `envelope_bp_it3` / `_it5` / `_it15` / `_it30`, `envelope_bp_unflagged_prior`, `envelope_bp_unflagged_factors`, `envelope_bp_damping` (0.3), `envelope_bp_llr` |
+| `relay` | 5, 7 | `envelope_bp`, `envelope_bp_it30`, `envelope_bp_relay` (16 legs × 30 iterations, γ ~ U[0, 0.5]) |
+| `z_graph` | 5, 7 | `envelope_matching` (tuned), `envelope_bp_z` (`z_belief_matching`), `envelope_bp_icm`, `envelope_bp_prior_icm`, `envelope_bp_prior_marginal`, `envelope_bp_oracle` |
+| `mle` | 5 | `envelope_mle` (all detectors), `envelope_bp` |
+
+`main/` and `z_graph/` hold a tuned Envelope-Matching decoder, so they are run after the weight
+tuning below (and regenerated with `atomloss gen --force specs/envelope_bp.toml`); `relay/` and
+`mle/` (Gurobi) can run right away. `figures/envelope_bp.py` plots and tabulates the results.
+
 ## Envelope-Matching weights
 
-The Envelope-Matching decoders of near_threshold, large_distance, medium_error_rate and
-small_error_rate read their weights `(w_time, w_space)` per distance from
-`tables/envelope_matching_weights.toml` (schema `atomloss.weights/1`), with an optional
-per-distance lookup keyed by `[search, variant, composition, "d<d>"]`: near_threshold reads the
-`near_threshold` search (d = 5, 7, 9), large_distance the `large_distance` search of Swap and
-Mid-SWAP (d = 3..13), and medium_error_rate and small_error_rate the `large_distance` search of
-Swap, Mid-SWAP and the transversal CNOT (d = 3, 5, 7). A distance missing from the table is left
+The Envelope-Matching decoders of near_threshold, large_distance, medium_error_rate,
+small_error_rate and envelope_bp (`main/`, `z_graph/`) read their weights `(w_time, w_space)` per
+distance from `tables/envelope_matching_weights.toml` (schema `atomloss.weights/1`), with an
+optional per-distance lookup keyed by `[search, variant, composition, "d<d>"]`: near_threshold
+reads the `near_threshold` search (d = 5, 7, 9), large_distance the `large_distance` search of
+Swap and Mid-SWAP (d = 3..13), medium_error_rate and small_error_rate the `large_distance` search
+of Swap, Mid-SWAP and the transversal CNOT (d = 3, 5, 7), and envelope_bp the `large_distance`
+search of Mid-SWAP (d = 5, 7, 9). A distance missing from the table is left
 out of `weights`, so the decoder uses its default weights (0.1, 0.5) there and `atomloss batch
 --dry-run` notes the missing weights. Configs without loss get no weights, before and after
 tuning (the weights change nothing there, and `atomloss tune` gives none).
 
 The table ships empty, so the Envelope-Matching configs (`near_threshold/envelope_matching`,
-`large_distance`, `medium_error_rate/matching`, `small_error_rate/matching`) are run only after the
-tuning. Every other config, the MILP ones in particular, does not depend on the weights and can run
-right away: filling in the weights changes only the `config_hash` of the Envelope-Matching configs.
+`large_distance`, `medium_error_rate/matching`, `small_error_rate/matching`, `envelope_bp/main`,
+`envelope_bp/z_graph`) are run only after the tuning. Every other config (the MILP ones and
+`envelope_bp/relay` and `envelope_bp/mle` included) does not depend on the weights and can run
+right away: filling in the weights changes only the `config_hash` of the Envelope-Matching
+configs.
 
 ```bash
 M=configs/envelope_matching_tuning/manifest.txt
@@ -133,10 +159,15 @@ uv run atomloss batch configs/near_threshold/envelope_matching configs/large_dis
 uv run python figures/best_hyperparams.py
 ```
 
+The tuned Envelope-Matching decoder of the `envelope_bp` campaign (`main/`, `z_graph/`) reads the
+`large_distance` search of Mid-SWAP (d = 5, 7, 9) the same way: add `specs/envelope_bp.toml` to
+step 3 and `configs/envelope_bp/main configs/envelope_bp/z_graph` to step 4. Its
+`envelope_matching_default` decoder has fixed weights and reads no table.
+
 `envelope_matching_tuning` has one config per search, variant (`swap`, `mid_swap`,
 `transversal`) and composition, each at one p (`tables/envelope_matching_tuning_points.toml`),
 tagged `search`, `variant` and `composition` for `--table-keys` (`tests/unit/test_gen_specs.py`
-checks that the four campaigns' lookups find what such a table holds). A rerun of step 1 skips the
+checks that the campaigns' lookups find what such a table holds). A rerun of step 1 skips the
 complete values files and resumes the others. Given `--table ... --table-keys ...`, step 1 also
 writes the table when it finishes, so steps 1 and 2 can be one command; `--collect-only` writes the
 table from the values files alone. `atomloss gen --force` overwrites only the configs that differ

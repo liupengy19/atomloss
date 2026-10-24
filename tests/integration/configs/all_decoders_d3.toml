@@ -1,8 +1,8 @@
-# d=3 MIDSWAP memory with loss, decoded by all five decoders on the same shots (integration tests).
+# d=3 MIDSWAP memory with loss, decoded by every decoder type on the same shots (integration tests).
 schema = "atomloss/1"
 
 [meta]
-description = "d=3 MIDSWAP memory, half Pauli / half loss noise, all five decoders"
+description = "d=3 MIDSWAP memory, half Pauli / half loss noise, every decoder type"
 
 [code]
 variant = "MIDSWAP"
@@ -57,6 +57,9 @@ detectors = ["Z_0"]
 [decoders.naive]
 type = "naive_matching"
 detectors = ["Z_0"]
+
+[decoders.bp]
+type = "envelope_bp"
 
 [runtime]
 chunk_seconds = 2.0
