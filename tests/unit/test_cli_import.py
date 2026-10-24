@@ -1,5 +1,6 @@
 """The CLI top level stays light: building every subcommand parser (what ``atomloss --help`` does)
-imports no numerics, circuits, solvers or plotting; commands import those inside ``run()``."""
+imports no numerics, circuits, solvers or plotting; commands import those inside ``run()``. The
+loss package and the engine never import numba (only the opt-in ``atomloss.loss.frames`` does)."""
 
 from __future__ import annotations
 
@@ -8,7 +9,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-HEAVY = ("numpy", "scipy", "stim", "pymatching", "gurobipy", "matplotlib", "tomli_w")
+HEAVY = ("numpy", "scipy", "stim", "pymatching", "gurobipy", "matplotlib", "tomli_w", "numba")
 
 
 def test_parsers_are_light() -> None:
@@ -18,6 +19,16 @@ def test_parsers_are_light() -> None:
         "parser = build_parser()\n"
         "assert len(COMMANDS) == 12, COMMANDS\n"
         f"print(','.join(m for m in {HEAVY!r} if m in sys.modules))\n"
+    )
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == ""
+
+
+def test_loss_package_and_engine_do_not_import_numba() -> None:
+    code = (
+        "import sys\n"
+        "import atomloss.loss, atomloss.sim.engine, atomloss.cli.bench\n"
+        "print(','.join(m for m in ('numba', 'llvmlite') if m in sys.modules))\n"
     )
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     assert out.stdout.strip() == ""

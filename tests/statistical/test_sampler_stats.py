@@ -17,6 +17,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Protocol
 
 import numpy as np
 import pytest
@@ -161,7 +162,24 @@ def pick_patterns(model: LossModel, count: int, factor: float, seed: int) -> lis
     return out
 
 
-SamplerFactory = Callable[[stim.Circuit, float], LossSampler | ReferenceSampler]
+class Sampler(Protocol):
+    """What the checks need of a loss sampler (LossSampler, ReferenceSampler, the frame samplers
+    of atomloss.loss.frames)."""
+
+    num_loss: int
+
+    def sample(
+        self,
+        n_patterns: int,
+        m: int,
+        seed: int,
+        *,
+        forced: np.ndarray | None = None,
+        return_patterns: bool = False,
+    ) -> ShotBatch: ...
+
+
+SamplerFactory = Callable[[stim.Circuit, float], Sampler]
 
 
 def fixed_pattern_scores(
@@ -384,9 +402,16 @@ def bonferroni(z: np.ndarray) -> float:
     return min(1.0, len(z) * math.erfc(np.abs(z).max() / math.sqrt(2))) if len(z) else 1.0
 
 
-def check_exact_means(circuit: stim.Circuit, herald_flip: float, n: int, m: int, seed: int) -> None:
+def check_exact_means(
+    circuit: stim.Circuit,
+    herald_flip: float,
+    n: int,
+    m: int,
+    seed: int,
+    factory: SamplerFactory = LossSampler,
+) -> None:
     model = LossModel.from_circuit(circuit)
-    batch: ShotBatch = LossSampler(circuit, herald_flip).sample(n, m, seed, return_patterns=True)
+    batch: ShotBatch = factory(circuit, herald_flip).sample(n, m, seed, return_patterns=True)
     assert batch.loss_patterns is not None
     patterns = np.unpackbits(batch.loss_patterns, axis=1, count=n, bitorder="little").T
     p = model.loss_prob

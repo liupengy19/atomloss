@@ -19,6 +19,7 @@ import numpy as np
 import pytest
 import stim
 from scipy.stats import chi2
+from test_sampler_stats import Sampler
 
 from atomloss.loss import LossModel, LossSampler, circuit_from_loss_events
 from atomloss.loss.sampler import _Gate2, _Run
@@ -209,7 +210,7 @@ class FuzzResult:
         return min(1.0, min(self.pvalues) * len(self.pvalues))
 
 
-Factory = Callable[..., LossSampler]
+Factory = Callable[..., Sampler]  # (circuit, herald_flip, *, pauli_free) -> sampler
 LAYOUTS = [(1, 8192), (7, 1200), (9, 1000), (1000, 8)]  # (n_patterns, m)
 
 

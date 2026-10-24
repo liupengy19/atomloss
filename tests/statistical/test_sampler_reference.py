@@ -21,6 +21,7 @@ import numpy as np
 import pytest
 import stim
 from scipy.stats import chi2
+from test_sampler_stats import Sampler
 
 from atomloss.circuits import CircuitSpec, NoiseRates, build_circuit
 from atomloss.config.loader import build_section
@@ -188,13 +189,17 @@ def compare(circuit: stim.Circuit, a: Shots, b: Shots, max_pairs: int) -> dict[s
     return report
 
 
-def run_case(name: str, factor: int, max_pairs: int, seed: int) -> dict[str, tuple]:
+def run_case(
+    name: str,
+    factor: int,
+    max_pairs: int,
+    seed: int,
+    factory: Callable[[stim.Circuit, float], Sampler] = LossSampler,
+) -> dict[str, tuple]:
     stored = stored_shots(name)
     circuit, herald_flip = fixture_circuit(name)
     m = stored.det.shape[1]
-    batch = LossSampler(circuit, herald_flip).sample(
-        factor * stored.n, m, seed, return_patterns=True
-    )
+    batch = factory(circuit, herald_flip).sample(factor * stored.n, m, seed, return_patterns=True)
     return compare(circuit, stored, grouped(batch), max_pairs)
 
 

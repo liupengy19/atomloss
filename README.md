@@ -42,7 +42,7 @@ uv run atomloss --help
 
 | Extra | Installs | Needed for |
 |---|---|---|
-| (core) | numpy, scipy, stim, pymatching, tomli-w | circuits, sampling, the matching decoders, runs, analysis |
+| (core) | numpy, scipy, stim, pymatching, tomli-w, numba | circuits, sampling, the matching decoders, runs, analysis (numba: the opt-in frame samplers) |
 | `gurobi` | gurobipy | Envelope-MLE and Average-MLE |
 | `plot` | matplotlib, scienceplots | `atomloss plot` and `figures/` |
 | `notebook` | ipykernel, ipywidgets | Jupyter notebooks |
@@ -193,7 +193,8 @@ from `--results-root DIR`).
 src/atomloss/
   config/       atomloss/1 schema (frozen dataclasses), strict loader, hashes, atomloss.spec/1 generator
   circuits/     surface-code loss circuits: variants as data, experiments, noise/loss emitter, viewers
-  loss/         loss model tables, fast sampler, per-pattern regeneration, reference sampler
+  loss/         loss model tables, fast sampler, per-pattern regeneration, reference sampler,
+                numba frame samplers (frames/, opt-in)
   decoders/     the five decoders, Gurobi backend, DEM/row/pattern builders, prep cache, tuning
   sim/          seeds, loop plan and stopping rule, scheduler, fork pool, watchdog, batch planning
   results/      atomloss.result/1 schema, estimators, resume ledger, merge, provenance

@@ -9,7 +9,7 @@ to a figure. The details live in the module docstrings.
 |---|---|---|---|
 | `atomloss.config` | stdlib | `atomloss/1` schema as frozen dataclasses, strict loader, hashes, point expansion, `atomloss.spec/1` campaign generator | `schema`, `decoders`, `enums`, `loader`, `hashing`, `expand`, `spec` |
 | `atomloss.circuits` | stim | surface-code loss circuits: patch layout, CNOT orders, variants as data, logical experiments, physical schedule, noise and loss emitter, detector/observable tags, viewers | `build`, `bundle`, `layout`, `orders`, `variants`, `experiments`, `schedule`, `emit`, `tags`, `visualize` |
-| `atomloss.loss` | numpy, stim | loss model tables (CSR), exact per-pattern regeneration, the fast sampler, the reference sampler (tests), `ShotBatch` | `model`, `regen`, `sampler`, `reference`, `batch`, `patterns` |
+| `atomloss.loss` | numpy, stim; numba in `frames` (opt-in) | loss model tables (CSR), exact per-pattern regeneration, the fast sampler, the reference sampler (tests), `ShotBatch`; the numba frame samplers (benchmarks and tests) | `model`, `regen`, `sampler`, `reference`, `batch`, `patterns`, `frames` |
 | `atomloss.decoders` | scipy, pymatching, gurobipy (lazily) | the five decoders, their shared DEM / envelope-row / pattern builders, the Gurobi backend, the preparation cache, weight tuning | `problem`, `dem`, `rows`, `patterns`, `gurobi`, `envelope_mle`, `average_mle`, `envelope_matching`, `marginal_matching`, `naive_matching`, `cache`, `registry`, `tune`, `base` |
 | `atomloss.sim` | numpy, stim | seeds, loop plan and stopping rule, scheduler and fork pool, worker, watchdog, batch planning, cost estimates | `seeds`, `plan`, `engine`, `pool`, `worker`, `watchdog`, `tasks`, `shots`, `batch`, `estimate`, `progress` |
 | `atomloss.results` | stdlib (numpy on use) | `atomloss.result/1` schema, estimators, atomic I/O, resume ledger, merge, provenance | `schema`, `stats`, `io`, `ledger`, `merge`, `provenance` |
@@ -20,8 +20,9 @@ to a figure. The details live in the module docstrings.
 
 The light packages (`config`, `results`, the CLI top level) never import numpy-heavy or
 solver code at module level. A ruff rule (TID253) bans module-level imports of matplotlib,
-gurobipy, pymatching and scipy.optimize outside `decoders/`, `analysis/` and `plotting/`. So
-loading a config never needs a Gurobi license, and `atomloss --help` takes about 0.1 s.
+gurobipy, pymatching and scipy.optimize outside `decoders/`, `analysis/` and `plotting/`, and of
+numba outside `loss/frames/`. So loading a config never needs a Gurobi license, `atomloss --help`
+takes about 0.1 s, and neither `atomloss.loss` nor the engine loads numba.
 
 ## Data flow
 
@@ -159,6 +160,73 @@ rejects anything else. It runs at 70,000 shots/s per core at d = 9 (Mid-SWAP, 27
 statistical tests compare it with the exact detector and pairwise rates of the regenerated
 circuits' DEMs (with injected sampler faults as negative controls), with the exact joint
 distribution of random small CSS circuits, and with the reference sampler.
+
+### Numba frame samplers
+
+`atomloss.loss.frames` holds two more exact samplers with the constructor and `sample` contract
+of `LossSampler`: the same `ShotBatch` layout, m replicas per pattern, `forced`,
+`return_patterns`, herald flips and `pauli_free`. They are opt-in. They import numba, the engine
+does not use them, and importing `atomloss.loss` does not load them. They serve the benchmark
+(`tools/bench_sampler.py --sampler masked` or `--sampler port`) and the tests.
+
+- `compile_program` flattens `circuit_without_loss` into int32 op arrays, one op per target or
+  pair, and carries over the loss model's tables: loss event → dropped gate *slots* and loss
+  event → lost measurement. A gate that no loss event reaches gets no slot and always acts. Every
+  shuttling swap is such a gate: the model has already moved the loss of the shuttled atoms.
+- `MaskedFrameSampler` runs the Pauli frames of a tile of about 4096 shots through the op program
+  at once, 64 shots per machine word. Each gate acts only in the shots where its packed dropped
+  bit is 0, a lost measurement gets random X and Z flips first, and noise is sampled by geometric
+  skipping. Loss patterns are drawn per pattern and replicated over the m shots of the tile.
+- `PortSampler` propagates every random source once through the loss-free circuit: noise
+  components, lost-measurement flips, stabilizer gauge bits, and the correction that undoes each
+  droppable gate. It keeps sparse maps from each source to the outputs it flips and to the inputs
+  ("ports") of later droppable gates. Per shot it adds only the fired sources and then, in time
+  order, the corrections of the dropped gates. A shot costs time in proportion to its fired
+  sources and dropped gates.
+
+Both report detection events relative to each pattern's own noiseless circuit, as
+`circuit_from_loss_events` + stim does. For CSS circuits this equals the loss-free reference.
+Circuits with H, S or CZ-type gates get a warning, and deterministic X, Y, Z gates are rejected.
+The samplers use their own RNG (xoshiro256** streams from numpy's `SeedSequence`). For a given seed
+they equal `LossSampler` in distribution, not bit for bit. The same arguments always give the same
+batch, and the two samplers draw the same loss patterns for the same seed. `frames.validation`
+checks their models exactly:
+
+- `dem_equivalence_check`: the loss-conditioned error model that the port model implies equals
+  `gauge_tolerant_dem` of the regenerated circuit, modulo the gauge span. This pins down the
+  port model's sparse maps and the compiled noise probabilities.
+- `bitexact_check`: the port evaluation of one shot equals a scalar reference evaluation of the
+  masked-frame rules, bit for bit, on the same supplied randomness.
+
+Both checks pass on every golden circuit and on a memory circuit rewritten with H, S and CZ
+gates. Neither runs the sampling kernels themselves (geometric skipping, component choice,
+lost-measurement and herald flips, tiling). Small circuits with certain outcomes and the
+statistical tests cover those. The statistical tests of `LossSampler` (exact DEM rates, the exact
+joint distribution of random circuits, the stored reference shots) also run on both samplers,
+with negative controls, and so do random circuits with H, S and CZ-type gates and non-uniform
+Pauli channels.
+
+Throughput at d = 9 (Mid-SWAP memory, 27 rounds, production noise as in
+`tools/bench_sampler.py`, 10,000 patterns with m = 2) was measured side by side on one core of a
+loaded machine, where `LossSampler` reached about 49,000 shots/s instead of 70,000:
+
+| Sampler | shots/s | Notes |
+|---|---|---|
+| `LossSampler` | ~49,000 | |
+| `MaskedFrameSampler` | ~105,000 | the first call in a fresh environment compiles the numba kernels (~8 s; cached on disk afterwards) |
+| `PortSampler` | ~2,000 | ~0.9 s precompute; 433 dropped gates per shot (~44,000 shots/s with no loss); in a fresh environment the constructor and the first call also compile the numba kernels (~14 s; cached on disk afterwards) |
+
+The masked sampler spends most of its time sampling Pauli noise (about 190 noise events per shot
+at d = 9). The port sampler pays off only when few gates are dropped and little noise fires per
+shot. Its main use here is as an independent exact cross-check.
+
+numba checks a kernel cached on disk only against the file that defines it, but the cached code
+keeps the constants it read and the kernels it calls as they were at compile time. So every
+cached kernel, and every op code and helper one reads, lives in `loss/frames/kernels.py`, where
+any edit invalidates them all together. Keep new kernels there, or leave them uncached as
+`validation.frame_eval` is. To force a fresh compile, run
+`find src/atomloss/loss/frames/__pycache__ -name '*.nb[ic]' -delete` (or clear `NUMBA_CACHE_DIR`
+when it is set).
 
 ## Decoders
 
