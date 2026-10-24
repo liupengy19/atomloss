@@ -288,3 +288,49 @@ def test_longest_points_start_first(tree: Path) -> None:
     ledger = ledger_path(tree / "results" / "order" / "two_d.json")
     tasks = [r["pt"][0] for r in replay(ledger) if r["t"] == "task"]
     assert tasks[0] == 5 and max(i for i, d in enumerate(tasks) if d == 5) < tasks.index(3)
+
+
+def test_points_subset_then_the_rest(tree: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """``--points d=5`` runs only those points (a config without any is skipped); a later run
+    without ``--points`` resumes the rest and gives the results of one run of everything."""
+    configs = tree / "configs" / "stage"
+    write(configs / "two_d.toml", config_dict(sweep={"distances": [3, 5], "p": [0.01]}))
+    write(configs / "one_d.toml", config_dict(sweep={"distances": [3], "p": [0.01]}))
+    fakes = {"two_d": DEFAULT_FAKES, "one_d": DEFAULT_FAKES}
+    out = tree / "results" / "stage"
+    assert batch(tree, configs, "--points", "d=5", preparers=Preparers(fakes)) == 0
+    assert "selects no point of 1 config(s)" in capsys.readouterr().out
+    assert not (out / "one_d.json").exists()
+    first = ResultFile.load(out / "two_d.json")
+    assert {pt.d for pt in first.points if pt.status == "done"} == {5}
+    assert all(pt.status != "done" for pt in first.points if pt.d == 3)
+    tasks = {r["pt"][0] for r in replay(ledger_path(out / "two_d.json")) if r["t"] == "task"}
+    assert tasks == {5}
+    assert batch(tree, configs, "--points", "d=7", preparers=Preparers(fakes)) == 0
+    assert "selects no point of 2 config(s)" in capsys.readouterr().out
+    assert batch(tree, configs, preparers=Preparers(fakes)) == 0
+    got = ResultFile.load(out / "two_d.json")
+    assert got.status == "done" and (out / "one_d.json").exists()
+    cfg = load_config(configs / "two_d.toml")
+    alone = run_config(
+        cfg,
+        config_path=None,
+        out=tree / "single" / "two_d.json",
+        workers=4,
+        preparer=Preparers(fakes)(cfg),
+        options=EngineOptions(progress_seconds=3600.0, poll_seconds=0.05),
+    )
+    assert view(got) == view(alone)
+
+
+def test_points_selector_errors(tree: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    a = tree / "configs" / "a.toml"
+    for extra in ((), ("--dry-run",)):
+        assert batch(tree, a, "--points", "x=1", *extra) == 3
+        assert "--points" in capsys.readouterr().err
+    assert batch(tree, a, "--points", "d=3", "--no-skip-existing") == 3
+    assert "--no-skip-existing" in capsys.readouterr().err
+    assert batch(tree, tree / "configs", "--points", "d=9", "--dry-run") == 0
+    out = capsys.readouterr().out
+    assert "selects no point of 3 config(s)" in out and "(0 points)" in out
+    assert not (tree / "results").exists() or not list((tree / "results").rglob("*.json"))

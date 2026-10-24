@@ -1,4 +1,4 @@
-# Solver sensitivity: Envelope-MLE with a 60 s and a 300 s Gurobi time limit (MIP gap 1 %) on the
+# Solver sensitivity: Envelope-MLE with a 60 s and a 300 s Gurobi time limit (MIP gap 0) on the
 # same shots, d = 9 Mid-SWAP memory near threshold (the near_threshold Envelope-MLE grids), at the
 # loss-dominated mixes p0.0_l1.0 .. p0.3_l0.7. The paired results count the shots whose correction
 # changes with the longer limit. Both solver settings share one config (paired samples).
@@ -23,8 +23,8 @@ type = "pauli_loss_mix"  # Pauli fields X (1e-8 for X = 0), loss fields Y/2
 pauli = [0.0, 0.1, 0.2, 0.3]
 
 [axes.solver]
-"60s" = { decoders.envelope_mle_60s = { type = "envelope_mle", envelope = "pauli", time_limit = 60.0, mip_gap = 0.01 } }
-"300s" = { decoders.envelope_mle_300s = { type = "envelope_mle", envelope = "pauli", time_limit = 300.0, mip_gap = 0.01 } }
+"60s" = { decoders.envelope_mle_60s = { type = "envelope_mle", envelope = "pauli", time_limit = 60.0, mip_gap = 0.0 } }
+"300s" = { decoders.envelope_mle_300s = { type = "envelope_mle", envelope = "pauli", time_limit = 300.0, mip_gap = 0.0 } }
 
 # Seed override: these points use seed 49 (the base seed is 48).
 [[override]]

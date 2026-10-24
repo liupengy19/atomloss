@@ -122,7 +122,7 @@ def test_minimal_config_defaults() -> None:
     assert cfg.meta.name == ""
     mle = cfg.decoders["mle"]
     assert isinstance(mle, EnvelopeMLEConfig)
-    assert mle.envelope is Envelope.PAULI and mle.time_limit == 60.0 and mle.mip_gap == 0.01
+    assert mle.envelope is Envelope.PAULI and mle.time_limit == 60.0 and mle.mip_gap == 0.0
 
 
 def test_lists_become_tuples() -> None:

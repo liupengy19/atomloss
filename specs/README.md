@@ -51,7 +51,7 @@ answer single questions of the paper:
   gates of lost atoms removed (`envelope_mle_remove_gates`), loss-dominated Swap and Mid-SWAP
   memory with d rounds.
 - `solver_sensitivity`: Envelope-MLE with a 60 s and a 300 s time limit (`envelope_mle_60s`,
-  `envelope_mle_300s`, MIP gap 1 %) on the same shots, d = 9 Mid-SWAP, the near_threshold
+  `envelope_mle_300s`, MIP gap 0) on the same shots, d = 9 Mid-SWAP, the near_threshold
   Envelope-MLE grids of p0.0_l1.0 .. p0.3_l0.7.
 
 Names: decoders use the paper types (`envelope_mle` = Envelope-MLE, `average_mle` = Average-MLE,
@@ -75,6 +75,11 @@ The conventions of the campaigns, and how the specs express them:
 - **`_d9` / `_d11` siblings** are a `dset` axis; the Meteor variants and the near-pure-loss mixes
   (`p0.001_l0.999`, `p0.01_l0.99`) of medium_error_rate sweep d = 3..9 in one config.
 - **Seeds** are 48, except for the points whose overrides set seed 49 or 50.
+- **MILP solver.** Envelope-MLE and Average-MLE run with `mip_gap = 0`: Gurobi must prove the
+  solution optimal within the time limit (60 s; 300 s for `envelope_mle_300s`). A shot that hits
+  the limit keeps the unproven incumbent, or falls back to Naive Matching without one, and counts
+  as a solver timeout. A relative gap would let Gurobi stop at a near-optimal solution of another
+  logical class, which raises the LER at large distances, where the objective values are large.
 - **Envelope-Matching weights** come from the weights table (see below).
 
 ### Combining decoders
