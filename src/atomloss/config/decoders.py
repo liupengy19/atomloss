@@ -83,7 +83,7 @@ class MilpParams:
     __slots__ = ()
 
     time_limit: float = 60.0  # Gurobi TimeLimit per shot [s]
-    mip_gap: float = 0.01  # Gurobi MIPGap
+    mip_gap: float = 0.0  # Gurobi MIPGap (0: prove optimality within the time limit)
     work_limit: float = 0.0  # Gurobi WorkLimit (deterministic budget); 0 = off
     hard_timeout: float = 0.0  # watchdog per shot [s]; 0 = max(120, ceil(time_limit) + 60)
     gurobi_params: Mapping[str, int | float | str] = field(default_factory=FrozenMap)

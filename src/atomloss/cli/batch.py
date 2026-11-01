@@ -6,14 +6,14 @@ import argparse
 import logging
 import sys
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from atomloss.config.schema import LOG_LEVELS
 
 if TYPE_CHECKING:
-    from atomloss.config import Config
+    from atomloss.config import Config, Point
     from atomloss.results import ResultFile
     from atomloss.sim.batch import BatchItem
     from atomloss.sim.engine import EngineOptions, Preparer, RunJob
@@ -37,8 +37,8 @@ def add_parser(
         name,
         help="Run many configs in one worker pool on this machine",
         description=(
-            "Run every point of every listed config on one pool of worker processes, longest "
-            "points first. INPUT is a config, a glob ('**' recurses), a directory (all *.toml "
+            "Run every point (or the --points subset) of every listed config on one pool of "
+            "worker processes, longest points first. INPUT is a config, a glob ('**' recurses), a directory (all *.toml "
             "below) or a manifest .txt (one path/glob per line, relative to the manifest, '#' "
             "comments). Every config is loaded and checked before anything starts; results go "
             "to --results-root mirroring --configs-root, each with its own resumable ledger. "
@@ -59,6 +59,15 @@ def add_parser(
         default=64,
         metavar="N",
         help="points with tasks at a time (more only when workers would idle; default 64)",
+    )
+    p.add_argument(
+        "--points",
+        nargs="+",
+        metavar="SEL",
+        help="run only these points of every config, as in atomloss run: d=5,7 and/or p=0:2 "
+        "(p index slice, half-open), p=1,3 or p=0.0103 (p indices and values must exist in every "
+        "config); configs without such points are skipped, a later run without --points resumes "
+        "the rest; not with --no-skip-existing",
     )
     p.add_argument(
         "--skip-existing",
@@ -148,6 +157,11 @@ def execute(
         options = dataclasses.replace(base, max_active_points=args.max_active_points)
         if args.estimate is not None and args.estimate < 1:
             raise ValueError(f"--estimate needs a positive number of shots, got {args.estimate}")
+        if args.points and not args.skip_existing:
+            raise ValueError(
+                "--points cannot be combined with --no-skip-existing (a rerun from scratch would "
+                "keep only the selected points)"
+            )
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return EXIT_CONFIG
@@ -162,7 +176,12 @@ def execute(
         retry_failed=args.retry_failed,
         input_errors=input_errors,
     )
-    _print_plan(items, verbose=args.dry_run)
+    try:
+        selections = _selections(items, args.points)
+    except ValueError as exc:
+        print(f"error: --points: {exc}", file=sys.stderr)
+        return EXIT_CONFIG
+    _print_plan(items, selections, verbose=args.dry_run)
     invalid = [item for item in items if item.action == "invalid"]
     stale = [item for item in items if item.action == "stale"]
     if stale:
@@ -180,10 +199,13 @@ def execute(
     if stale or (invalid and not args.keep_going):
         return EXIT_CONFIG
     base_code = EXIT_CONFIG if invalid else EXIT_OK
+    unselected = sum(1 for item in items if item.runs and selections.get(item.path) == ())
+    if unselected:
+        print(f"batch: --points selects no point of {unselected} config(s); they are skipped")
     if args.dry_run:
         return base_code
 
-    planned = _jobs(items, preparers, args.retry_failed)
+    planned = _jobs(items, preparers, args.retry_failed, selections)
     jobs = [job for _, job in planned]
     if args.estimate is not None:
         setup_logging("WARNING" if args.log_level == "INFO" else args.log_level, None)
@@ -212,14 +234,36 @@ def execute(
     return max(base_code, EXIT_FAILED if failed else EXIT_OK)
 
 
+def _selections(
+    items: Sequence[BatchItem], tokens: Sequence[str] | None
+) -> dict[Path, tuple[Point, ...]]:
+    """``--points`` subset of every config that runs (empty without ``--points``)."""
+    from atomloss.sim.plan import PointSelection
+
+    if not tokens:
+        return {}
+    selections: dict[Path, tuple[Point, ...]] = {}
+    for item in items:
+        if item.runs and item.cfg is not None:
+            selection = PointSelection.parse(tokens, item.cfg.sweep.p)
+            selections[item.path] = selection.select(item.cfg.points())
+    return selections
+
+
 def _jobs(
-    items: Sequence[BatchItem], preparers: PreparerFactory | None, retry_failed: bool
+    items: Sequence[BatchItem],
+    preparers: PreparerFactory | None,
+    retry_failed: bool,
+    selections: Mapping[Path, tuple[Point, ...]],
 ) -> list[tuple[BatchItem, RunJob]]:
     from atomloss.sim.engine import RunJob
 
     jobs: list[tuple[BatchItem, RunJob]] = []
     for item in items:
         if not item.runs or item.cfg is None or item.out is None:
+            continue
+        points = selections.get(item.path)
+        if points == ():
             continue
         jobs.append(
             (
@@ -228,6 +272,7 @@ def _jobs(
                     cfg=item.cfg,
                     out=item.out,
                     config_path=item.path,
+                    points=points,
                     resume=item.action != "rerun",
                     force=item.action == "rerun",
                     retry_failed=retry_failed or item.action == "retry",
@@ -238,7 +283,9 @@ def _jobs(
     return jobs
 
 
-def _print_plan(items: Sequence[BatchItem], *, verbose: bool) -> None:
+def _print_plan(
+    items: Sequence[BatchItem], selections: Mapping[Path, tuple[Point, ...]], *, verbose: bool
+) -> None:
     counts = Counter(item.action for item in items)
     order = ("new", "resume", "retry", "rerun", "skip_done", "skip_failed", "skip_stale")
     summary = ", ".join(f"{counts[a]} {a}" for a in (*order, "stale", "invalid") if counts[a])
@@ -247,7 +294,9 @@ def _print_plan(items: Sequence[BatchItem], *, verbose: bool) -> None:
         for note in item.notes:
             print(f"  note: {item.path}: {note}")
         if verbose or item.action in ("invalid", "stale"):
-            points = len(item.cfg.points()) if item.cfg is not None else 0
+            points = 0
+            if item.cfg is not None:
+                points = len(selections.get(item.path, item.cfg.points()))
             target = f" -> {item.out}" if item.out is not None else ""
             reason = f": {item.reason}" if item.reason else ""
             print(f"  {item.action:<11} {item.path}{target} ({points} points){reason}")
@@ -280,9 +329,8 @@ def _estimate(
         if item.existing is not None and item.action in ("resume", "retry"):
             done = {pt.key: pt.status for pt in item.existing.points}
         finished = {"done", "max_shots", "max_time"} | (set() if job.retry_failed else {"failed"})
-        points = tuple(
-            pt for pt in job.cfg.points() if done.get((pt.d, pt.p_index)) not in finished
-        )
+        candidates = job.cfg.points() if job.points is None else job.points
+        points = tuple(pt for pt in candidates if done.get((pt.d, pt.p_index)) not in finished)
         if points:
             selected.append((item, dataclasses.replace(job, points=points)))
     t0 = time.monotonic()
