@@ -129,7 +129,7 @@ _PARAM_NAMES = frozenset(n.lower() for n in dir(GRB.Param) if not n.startswith("
 @dataclass(frozen=True, slots=True)
 class SolverParams:
     time_limit: float = 60.0  # Gurobi TimeLimit [s]
-    mip_gap: float = 0.01  # Gurobi MIPGap
+    mip_gap: float = 0.0  # Gurobi MIPGap
     work_limit: float = 0.0  # Gurobi WorkLimit; 0 = off
     hard_timeout: float = 0.0  # in-process wall deadline [s] -> terminate(); 0 = off
     gurobi_params: tuple[tuple[str, int | float | str], ...] = ()  # applied last

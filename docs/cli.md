@@ -209,19 +209,19 @@ uv run atomloss run CONFIG --no-resume             # start over, old result kept
 
 <!-- usage: atomloss batch -->
 ```text
-usage: atomloss batch [-h] [--workers N|physical] [--max-active-points N]
+usage: atomloss batch [-h] [--workers N|physical] [--max-active-points N] [--points SEL [SEL ...]]
                       [--skip-existing | --no-skip-existing] [--on-stale {error,rerun,skip}]
                       [--retry-failed] [--estimate [SHOTS]] [--configs-root DIR]
                       [--results-root DIR] [--keep-going] [--dry-run]
                       [--log-level {DEBUG,INFO,WARNING,ERROR,CRITICAL}] [--log-dir DIR]
                       INPUT [INPUT ...]
 
-Run every point of every listed config on one pool of worker processes, longest points first.
-INPUT is a config, a glob ('**' recurses), a directory (all *.toml below) or a manifest .txt (one
-path/glob per line, relative to the manifest, '#' comments). Every config is loaded and checked
-before anything starts; results go to --results-root mirroring --configs-root, each with its own
-resumable ledger. Exit codes: 0 done, 2 some point failed, 3 config error (also after a --keep-
-going run that skipped invalid configs), 130 interrupted.
+Run every point (or the --points subset) of every listed config on one pool of worker processes,
+longest points first. INPUT is a config, a glob ('**' recurses), a directory (all *.toml below) or
+a manifest .txt (one path/glob per line, relative to the manifest, '#' comments). Every config is
+loaded and checked before anything starts; results go to --results-root mirroring --configs-root,
+each with its own resumable ledger. Exit codes: 0 done, 2 some point failed, 3 config error (also
+after a --keep-going run that skipped invalid configs), 130 interrupted.
 
 positional arguments:
   INPUT                 config, glob, directory or manifest
@@ -233,6 +233,11 @@ options:
   --max-active-points N
                         points with tasks at a time (more only when workers would idle; default
                         64)
+  --points SEL [SEL ...]
+                        run only these points of every config, as in atomloss run: d=5,7 and/or
+                        p=0:2 (p index slice, half-open), p=1,3 or p=0.0103 (p indices and values
+                        must exist in every config); configs without such points are skipped, a
+                        later run without --points resumes the rest; not with --no-skip-existing
   --skip-existing, --no-skip-existing
                         skip configs whose result is complete and of the same config_hash
                         (default); --no-skip-existing reruns them from scratch (old result and
@@ -275,6 +280,14 @@ as with `run`.
   waiting points. Every fourth activation goes round-robin over the configs, and up to a quarter
   of the workers first serve configs that have nothing running, so short configs finish early
   too.
+- **`--points SEL`** restricts every config to a subset of its points, with the selectors of
+  `run` (`d=5,7`, `p=0:2`, ...; a p index or value must exist in every config). Configs without a
+  selected point are skipped, and `--dry-run` shows the selected point counts. A later run with
+  other selectors, or without `--points`, resumes the same ledgers, so a campaign can run in
+  stages, for example the small distances first:
+  `atomloss batch manifest.txt --points d=3,5,7 && atomloss batch manifest.txt`. `--points`
+  cannot be combined with `--no-skip-existing`, whose rerun from scratch would keep only the
+  selected points.
 - **`--estimate [SHOTS]`** decodes SHOTS shots per point (default 200) in the pool and prints the
   estimated core-hours and wall time per config. It writes no results and no logs, but it fills
   the decoder preparation cache, which a later run reuses. It prepares every decoder of every

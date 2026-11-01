@@ -362,7 +362,7 @@ MILP decoders and Envelope-BP all detectors.
 | Field | Type | Default | Meaning and rules |
 |---|---|---|---|
 | `time_limit` | float > 0 | `60.0` | Gurobi `TimeLimit` per shot in seconds (wall clock, so timeouts depend on machine load). On a timeout the incumbent is used; without an incumbent the shot falls back to Naive Matching. Both cases count as solver timeouts. |
-| `mip_gap` | float in [0, 1) | `0.01` | Gurobi `MIPGap`. |
+| `mip_gap` | float in [0, 1) | `0` | Gurobi `MIPGap`. With 0, Gurobi proves every solution optimal (or reports a time-limit hit); a relative gap can return a near-optimal solution of another logical class. |
 | `work_limit` | float ≥ 0 | `0.0` | Gurobi `WorkLimit`, a deterministic work budget; 0 turns it off. A shot that hits it counts as a solver timeout (status `WORK_LIMIT`). |
 | `hard_timeout` | float ≥ 0 | `0.0` | Per-shot deadline in seconds. The solver is terminated in-process, and the engine kills the worker if the shot still runs `hard_timeout` + 5 s after it started. Such a shot is redone with the Naive Matching prediction and counted as a hard timeout. 0 means `max(120, ceil(time_limit) + 60)`. |
 | `gurobi_params` | table of integer / float / string | `{}` | Other Gurobi parameters, passed through, for example `{ Seed = 3, MIPFocus = 1 }`. Unknown names are rejected when the decoder is prepared. `TimeLimit`, `MIPGap` and `WorkLimit` are not allowed here (use the fields). The environment sets `Threads = 1` (one worker per core); a `Threads` entry here overrides it. |

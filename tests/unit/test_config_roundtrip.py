@@ -254,7 +254,7 @@ def test_defaults_are_filled() -> None:
         "observable": "",
         "envelope": "pauli",
         "time_limit": 60.0,
-        "mip_gap": 0.01,
+        "mip_gap": 0.0,
         "work_limit": 0.0,
         "hard_timeout": 0.0,
         "gurobi_params": {},
@@ -381,7 +381,7 @@ def test_decoder_hash() -> None:
     raw = base()
     raw["decoders"]["naive"] = {"type": "naive_matching"}
     a = load_config(raw)
-    b = variant(raw, "decoders.mle.mip_gap", 0.0)
+    b = variant(raw, "decoders.mle.mip_gap", 0.01)
     assert decoder_hash(a, "naive") == decoder_hash(b, "naive")
     assert decoder_hash(a, "mle") != decoder_hash(b, "mle")
     assert decoder_hash(a, "mle") != decoder_hash(a, "naive")
@@ -477,7 +477,7 @@ def test_python_built_config_equals_loaded() -> None:
     assert isinstance(built.ablation.exclude_boundary_loss, frozenset)
 
 
-PINNED_CONFIG_HASH = "sha256:ea3b1797a6173dca55f7fb31a5621c0a763ec566df1a22f892f725d8790b1fe2"
+PINNED_CONFIG_HASH = "sha256:3904309a23fc9c401207e3298d355fbe11a61bcd0badf81ad4e0c2b89af8a10e"
 PINNED_PHYSICS_HASH = "sha256:531298ff829db4c66d9e05178d46ff84711b2ea6fa07b8a84165ff3c4e6744d1"
 
 
