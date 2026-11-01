@@ -1,0 +1,711 @@
+{
+ "format": "atomloss.result/1",
+ "config": {
+  "schema": "atomloss/1",
+  "meta": {
+   "name": "p0.1_l0.9",
+   "description": "near_threshold campaign (generated from specs/near_threshold.toml)",
+   "tags": {
+    "campaign": "near_threshold",
+    "decoder": "average_mle",
+    "variant": "mid_swap",
+    "composition": "p0.1_l0.9",
+    "pauli_share": 0.1,
+    "loss_share": 0.9,
+    "dset": "base"
+   }
+  },
+  "code": {
+   "variant": "MIDSWAP",
+   "experiment": "MEMORY",
+   "bases": [
+    "Z"
+   ],
+   "rounds_per_distance": 3,
+   "x_order": [
+    "N0",
+    "N3"
+   ],
+   "z_order": [
+    "Z0",
+    "Z3"
+   ],
+   "refill": "UPON_MEASUREMENT"
+  },
+  "noise": {
+   "reset": 0.1,
+   "gate1": 0.1,
+   "gate2": 0.1,
+   "measure": 0.1,
+   "idle_pauli": 0.1,
+   "loss": 0.45,
+   "idle_loss": 0.45,
+   "herald_flip": 0.45
+  },
+  "sweep": {
+   "distances": [
+    5,
+    7
+   ],
+   "p": [
+    0.03302479338842974,
+    0.0344793388429752,
+    0.03652892561983471,
+    0.03798347107438016,
+    0.03943801652892562
+   ]
+  },
+  "sampling": {
+   "seed": 48,
+   "shots_per_pattern": 1,
+   "block_patterns": 4096,
+   "patterns": {
+    "type": "BERNOULLI"
+   }
+  },
+  "stopping": {
+   "min_errors": 300,
+   "min_loops": 1,
+   "first_loop_shots": 20000,
+   "growth": 1.5,
+   "max_loop_shots": 40000,
+   "max_shots": 100000000,
+   "max_seconds": 0.0
+  },
+  "ablation": {
+   "loss_on_data": true,
+   "loss_on_ancilla": true,
+   "exclude_boundary_loss": [],
+   "x_error_instead_of_depolarize": false,
+   "noiseless_init": false,
+   "noiseless_final_round": false,
+   "pauli_free_sampling": false
+  },
+  "decoders": {
+   "average_mle": {
+    "type": "average_mle",
+    "detectors": [],
+    "observable": "",
+    "time_limit": 60.0,
+    "mip_gap": 0.0,
+    "work_limit": 0.0,
+    "hard_timeout": 0.0,
+    "gurobi_params": {}
+   }
+  },
+  "runtime": {
+   "workers": 0,
+   "chunk_seconds": 30.0,
+   "save_shots": false,
+   "save_syndromes": false,
+   "log_level": "INFO"
+  }
+ },
+ "config_hash": "sha256:caf8fca1d8fbd64ddfaedcea0a6099b7c46c6bb097d1e9ad33601cc2001a0a7d",
+ "physics_hash": "sha256:62f9019d4936916ca6c5bcc6e533d87411e6c32fc1808268f9b1c1e4d1352036",
+ "rng_layout": 1,
+ "provenance": {
+  "atomloss": "0.1.0",
+  "git": {
+   "commit": "97e025f2d9d8f6076fd1c50d987a2b5bb7d190c6",
+   "dirty": true
+  },
+  "python": "3.13.15",
+  "packages": {
+   "stim": "1.16.0",
+   "numpy": "2.5.3",
+   "scipy": "1.18.1",
+   "pymatching": "2.4.0",
+   "gurobipy": "13.0.3",
+   "matplotlib": "3.11.1"
+  },
+  "host": "qec4",
+  "platform": "Linux-7.0.0-31-generic-x86_64-with-glibc2.43",
+  "cpu": "AMD EPYC 7763 64-Core Processor",
+  "logical_cpus": 256,
+  "available_cpus": 256,
+  "workers": 128,
+  "command": "/home/cc/qec-loss/.venv/bin/atomloss batch logs/run.qec4.txt --workers 128 --points d=3,4,5,6,7,8",
+  "created": "2026-10-24T18:26:50Z",
+  "updated": "2026-10-25T19:03:17Z",
+  "config_path": "/home/cc/qec-loss/configs/near_threshold/average_mle/mid_swap/p0.1_l0.9.toml",
+  "engine": {
+   "tasks": 1283492,
+   "retries": 0,
+   "hard_timeout_kills": 0,
+   "crashes": 0,
+   "workers": 128,
+   "workers_spawned": 128,
+   "busy_seconds": 11333521.958847545,
+   "worker_seconds": 11335253.144629661,
+   "utilisation": 0.9998472741843497,
+   "wall_seconds": 88559.86040746898,
+   "configs": 61,
+   "points": 743,
+   "max_active_points": 64
+  }
+ },
+ "status": "done",
+ "points": [
+  {
+   "d": 5,
+   "p": 0.03302479338842974,
+   "p_index": 0,
+   "rounds": 15,
+   "status": "done",
+   "circuit": {
+    "sha256": "b08abd2026e31a66f771a8dec7214ed5cf080f6ce28cdfaccb40198be18d0675",
+    "num_qubits": 49,
+    "num_detectors": 372,
+    "num_observables": 1,
+    "num_measurements": 397,
+    "num_loss_sites": 3237
+   },
+   "loops": 1,
+   "loop_shots": [
+    20000
+   ],
+   "seconds": {
+    "build": 0.006942791005712934,
+    "prepare_average_mle": 0.25061975700373296,
+    "prepare": 0.25061975700373296,
+    "sample": 2.6517001180909574,
+    "decode_average_mle": 5435.968798226328,
+    "wall": 2656.7763058239943
+   },
+   "decoders": {
+    "average_mle": {
+     "patterns": 20000,
+     "m": 1,
+     "shots": 20000,
+     "errors": 5378,
+     "sum_sq": 5378,
+     "solver_timeouts": 0,
+     "hard_timeouts": 0,
+     "flag_no_candidate": 0,
+     "unmatched": 0,
+     "decode_seconds": 5435.968798226328,
+     "ler": 0.2689,
+     "ler_se": 0.0031353039735487094,
+     "ci95": [
+      0.26279972869616347,
+      0.27508903480629093
+     ]
+    }
+   },
+   "paired": {},
+   "extra": {
+    "decoder_status": {
+     "average_mle": "done"
+    },
+    "decoder_kind": {
+     "average_mle": "milp"
+    }
+   }
+  },
+  {
+   "d": 5,
+   "p": 0.0344793388429752,
+   "p_index": 1,
+   "rounds": 15,
+   "status": "done",
+   "circuit": {
+    "sha256": "29414d5f28488fe22bd63b5bae4b5183c42422eaf175c7ac20ff1055ab153826",
+    "num_qubits": 49,
+    "num_detectors": 372,
+    "num_observables": 1,
+    "num_measurements": 397,
+    "num_loss_sites": 3237
+   },
+   "loops": 1,
+   "loop_shots": [
+    20000
+   ],
+   "seconds": {
+    "build": 0.007015779003268108,
+    "prepare_average_mle": 0.3653142210096121,
+    "prepare": 0.3653142210096121,
+    "sample": 1.1437553750292864,
+    "decode_average_mle": 5502.608502705785,
+    "wall": 2524.693322854
+   },
+   "decoders": {
+    "average_mle": {
+     "patterns": 20000,
+     "m": 1,
+     "shots": 20000,
+     "errors": 5782,
+     "sum_sq": 5782,
+     "solver_timeouts": 0,
+     "hard_timeouts": 0,
+     "flag_no_candidate": 0,
+     "unmatched": 0,
+     "decode_seconds": 5502.608502705785,
+     "ler": 0.2891,
+     "ler_se": 0.0032057094891250566,
+     "ci95": [
+      0.282857900076922,
+      0.2954231047810081
+     ]
+    }
+   },
+   "paired": {},
+   "extra": {
+    "decoder_status": {
+     "average_mle": "done"
+    },
+    "decoder_kind": {
+     "average_mle": "milp"
+    }
+   }
+  },
+  {
+   "d": 5,
+   "p": 0.03652892561983471,
+   "p_index": 2,
+   "rounds": 15,
+   "status": "done",
+   "circuit": {
+    "sha256": "4dfce03fbe45852bc4ee2a15fd5172748f02bfed852673d7f6b6b2dea4909d25",
+    "num_qubits": 49,
+    "num_detectors": 372,
+    "num_observables": 1,
+    "num_measurements": 397,
+    "num_loss_sites": 3237
+   },
+   "loops": 1,
+   "loop_shots": [
+    20000
+   ],
+   "seconds": {
+    "build": 0.022647165998932905,
+    "prepare_average_mle": 0.31928413499554154,
+    "prepare": 0.31928413499554154,
+    "sample": 0.7152439169003628,
+    "decode_average_mle": 5820.9130625475955,
+    "wall": 2523.6319154740195
+   },
+   "decoders": {
+    "average_mle": {
+     "patterns": 20000,
+     "m": 1,
+     "shots": 20000,
+     "errors": 6465,
+     "sum_sq": 6465,
+     "solver_timeouts": 0,
+     "hard_timeouts": 0,
+     "flag_no_candidate": 0,
+     "unmatched": 0,
+     "decode_seconds": 5820.9130625475955,
+     "ler": 0.32325,
+     "ler_se": 0.003307343163468231,
+     "ci95": [
+      0.3168022041799465,
+      0.3297656839596416
+     ]
+    }
+   },
+   "paired": {},
+   "extra": {
+    "decoder_status": {
+     "average_mle": "done"
+    },
+    "decoder_kind": {
+     "average_mle": "milp"
+    }
+   }
+  },
+  {
+   "d": 5,
+   "p": 0.03798347107438016,
+   "p_index": 3,
+   "rounds": 15,
+   "status": "done",
+   "circuit": {
+    "sha256": "3cb2c61747b383ac3d97bb37b4bb7ed4370560ea807e391a6c971cd040697836",
+    "num_qubits": 49,
+    "num_detectors": 372,
+    "num_observables": 1,
+    "num_measurements": 397,
+    "num_loss_sites": 3237
+   },
+   "loops": 1,
+   "loop_shots": [
+    20000
+   ],
+   "seconds": {
+    "build": 0.0072492570034228265,
+    "prepare_average_mle": 0.3833390439976938,
+    "prepare": 0.3833390439976938,
+    "sample": 2.611447775096167,
+    "decode_average_mle": 6068.9734614847985,
+    "wall": 2136.4916098469985
+   },
+   "decoders": {
+    "average_mle": {
+     "patterns": 20000,
+     "m": 1,
+     "shots": 20000,
+     "errors": 6820,
+     "sum_sq": 6820,
+     "solver_timeouts": 0,
+     "hard_timeouts": 0,
+     "flag_no_candidate": 0,
+     "unmatched": 0,
+     "decode_seconds": 6068.9734614847985,
+     "ler": 0.341,
+     "ler_se": 0.0033520906648823326,
+     "ci95": [
+      0.3344611182156294,
+      0.34759995230315144
+     ]
+    }
+   },
+   "paired": {},
+   "extra": {
+    "decoder_status": {
+     "average_mle": "done"
+    },
+    "decoder_kind": {
+     "average_mle": "milp"
+    }
+   }
+  },
+  {
+   "d": 5,
+   "p": 0.03943801652892562,
+   "p_index": 4,
+   "rounds": 15,
+   "status": "done",
+   "circuit": {
+    "sha256": "4a6bef530a2baa39b3a6c8abf903605876dd4f81aec91cf155777df033345f88",
+    "num_qubits": 49,
+    "num_detectors": 372,
+    "num_observables": 1,
+    "num_measurements": 397,
+    "num_loss_sites": 3237
+   },
+   "loops": 1,
+   "loop_shots": [
+    20000
+   ],
+   "seconds": {
+    "build": 0.007025717000942677,
+    "prepare_average_mle": 0.3221914680034388,
+    "prepare": 0.3221914680034388,
+    "sample": 2.9606980109529104,
+    "decode_average_mle": 6234.87905808838,
+    "wall": 2133.5949855830113
+   },
+   "decoders": {
+    "average_mle": {
+     "patterns": 20000,
+     "m": 1,
+     "shots": 20000,
+     "errors": 7372,
+     "sum_sq": 7372,
+     "solver_timeouts": 0,
+     "hard_timeouts": 0,
+     "flag_no_candidate": 0,
+     "unmatched": 0,
+     "decode_seconds": 6234.87905808838,
+     "ler": 0.3686,
+     "ler_se": 0.003411346341870495,
+     "ci95": [
+      0.3619397132558965,
+      0.37531075634264305
+     ]
+    }
+   },
+   "paired": {},
+   "extra": {
+    "decoder_status": {
+     "average_mle": "done"
+    },
+    "decoder_kind": {
+     "average_mle": "milp"
+    }
+   }
+  },
+  {
+   "d": 7,
+   "p": 0.03302479338842974,
+   "p_index": 0,
+   "rounds": 21,
+   "status": "done",
+   "circuit": {
+    "sha256": "3cc392a717f52e45e1b880fc7be3fa301a20e708f36a2cce815e89ca611e174e",
+    "num_qubits": 97,
+    "num_detectors": 1032,
+    "num_observables": 1,
+    "num_measurements": 1081,
+    "num_loss_sites": 9005
+   },
+   "loops": 1,
+   "loop_shots": [
+    20000
+   ],
+   "seconds": {
+    "build": 0.016156927013071254,
+    "prepare_average_mle": 1.6910603619908215,
+    "prepare": 1.6910603619908215,
+    "sample": 13.497055224055657,
+    "decode_average_mle": 43530.7219946081,
+    "wall": 17135.52139778
+   },
+   "decoders": {
+    "average_mle": {
+     "patterns": 20000,
+     "m": 1,
+     "shots": 20000,
+     "errors": 6048,
+     "sum_sq": 6048,
+     "solver_timeouts": 0,
+     "hard_timeouts": 0,
+     "flag_no_candidate": 0,
+     "unmatched": 0,
+     "decode_seconds": 43530.7219946081,
+     "ler": 0.3024,
+     "ler_se": 0.00324780532236318,
+     "ci95": [
+      0.29607286490814144,
+      0.3088030315353245
+     ]
+    }
+   },
+   "paired": {},
+   "extra": {
+    "decoder_status": {
+     "average_mle": "done"
+    },
+    "decoder_kind": {
+     "average_mle": "milp"
+    }
+   }
+  },
+  {
+   "d": 7,
+   "p": 0.0344793388429752,
+   "p_index": 1,
+   "rounds": 21,
+   "status": "done",
+   "circuit": {
+    "sha256": "93f475f3867eb03988ae883f69e41e880a44b59b4d30f63d5be1bee65962cd30",
+    "num_qubits": 97,
+    "num_detectors": 1032,
+    "num_observables": 1,
+    "num_measurements": 1081,
+    "num_loss_sites": 9005
+   },
+   "loops": 1,
+   "loop_shots": [
+    20000
+   ],
+   "seconds": {
+    "build": 0.01567785498627927,
+    "prepare_average_mle": 1.6745551899948623,
+    "prepare": 1.6745551899948623,
+    "sample": 18.45357840396173,
+    "decode_average_mle": 47300.38493982614,
+    "wall": 10953.83009104601
+   },
+   "decoders": {
+    "average_mle": {
+     "patterns": 20000,
+     "m": 1,
+     "shots": 20000,
+     "errors": 6668,
+     "sum_sq": 6668,
+     "solver_timeouts": 0,
+     "hard_timeouts": 0,
+     "flag_no_candidate": 0,
+     "unmatched": 0,
+     "decode_seconds": 47300.38493982614,
+     "ler": 0.3334,
+     "ler_se": 0.0033335833031262235,
+     "ci95": [
+      0.3268988406630455,
+      0.3399651489497148
+     ]
+    }
+   },
+   "paired": {},
+   "extra": {
+    "decoder_status": {
+     "average_mle": "done"
+    },
+    "decoder_kind": {
+     "average_mle": "milp"
+    }
+   }
+  },
+  {
+   "d": 7,
+   "p": 0.03652892561983471,
+   "p_index": 2,
+   "rounds": 21,
+   "status": "done",
+   "circuit": {
+    "sha256": "30790ad3b307efb378f02df7c54225e7e295291244bd0e373ab196a9b00ea25a",
+    "num_qubits": 97,
+    "num_detectors": 1032,
+    "num_observables": 1,
+    "num_measurements": 1081,
+    "num_loss_sites": 9005
+   },
+   "loops": 1,
+   "loop_shots": [
+    20000
+   ],
+   "seconds": {
+    "build": 0.015683676989283413,
+    "prepare_average_mle": 1.336115352998604,
+    "prepare": 1.336115352998604,
+    "sample": 31.210377756302478,
+    "decode_average_mle": 53163.637047314754,
+    "wall": 7697.731598295999
+   },
+   "decoders": {
+    "average_mle": {
+     "patterns": 20000,
+     "m": 1,
+     "shots": 20000,
+     "errors": 7428,
+     "sum_sq": 7428,
+     "solver_timeouts": 0,
+     "hard_timeouts": 0,
+     "flag_no_candidate": 0,
+     "unmatched": 0,
+     "decode_seconds": 53163.637047314754,
+     "ler": 0.3714,
+     "ler_se": 0.0034166775797965215,
+     "ci95": [
+      0.3647287295763555,
+      0.3781206645665075
+     ]
+    }
+   },
+   "paired": {},
+   "extra": {
+    "decoder_status": {
+     "average_mle": "done"
+    },
+    "decoder_kind": {
+     "average_mle": "milp"
+    }
+   }
+  },
+  {
+   "d": 7,
+   "p": 0.03798347107438016,
+   "p_index": 3,
+   "rounds": 21,
+   "status": "done",
+   "circuit": {
+    "sha256": "c466ca9d5510bfbf7f9afdf7e739730003dea40c063d3226a48e9a5cfb0e4873",
+    "num_qubits": 97,
+    "num_detectors": 1032,
+    "num_observables": 1,
+    "num_measurements": 1081,
+    "num_loss_sites": 9005
+   },
+   "loops": 1,
+   "loop_shots": [
+    20000
+   ],
+   "seconds": {
+    "build": 0.01589799899375066,
+    "prepare_average_mle": 1.3360055749944877,
+    "prepare": 1.3360055749944877,
+    "sample": 34.07213325209159,
+    "decode_average_mle": 56528.98788946525,
+    "wall": 7377.981100505989
+   },
+   "decoders": {
+    "average_mle": {
+     "patterns": 20000,
+     "m": 1,
+     "shots": 20000,
+     "errors": 8062,
+     "sum_sq": 8062,
+     "solver_timeouts": 0,
+     "hard_timeouts": 0,
+     "flag_no_candidate": 0,
+     "unmatched": 0,
+     "decode_seconds": 56528.98788946525,
+     "ler": 0.4031,
+     "ler_se": 0.003468590644058881,
+     "ci95": [
+      0.39632092383702205,
+      0.4099162946112161
+     ]
+    }
+   },
+   "paired": {},
+   "extra": {
+    "decoder_status": {
+     "average_mle": "done"
+    },
+    "decoder_kind": {
+     "average_mle": "milp"
+    }
+   }
+  },
+  {
+   "d": 7,
+   "p": 0.03943801652892562,
+   "p_index": 4,
+   "rounds": 21,
+   "status": "done",
+   "circuit": {
+    "sha256": "5b23205d585d4b10ffcd5d460358261f7079eda6a933f6115f55b47729a45c8f",
+    "num_qubits": 97,
+    "num_detectors": 1032,
+    "num_observables": 1,
+    "num_measurements": 1081,
+    "num_loss_sites": 9005
+   },
+   "loops": 1,
+   "loop_shots": [
+    20000
+   ],
+   "seconds": {
+    "build": 0.015814924001460895,
+    "prepare_average_mle": 1.7268593769986182,
+    "prepare": 1.7268593769986182,
+    "sample": 28.179421252949396,
+    "decode_average_mle": 60500.16524672405,
+    "wall": 6495.929917963993
+   },
+   "decoders": {
+    "average_mle": {
+     "patterns": 20000,
+     "m": 1,
+     "shots": 20000,
+     "errors": 8576,
+     "sum_sq": 8576,
+     "solver_timeouts": 0,
+     "hard_timeouts": 0,
+     "flag_no_candidate": 0,
+     "unmatched": 0,
+     "decode_seconds": 60500.16524672405,
+     "ler": 0.4288,
+     "ler_se": 0.0034995914557299185,
+     "ci95": [
+      0.4219552454655504,
+      0.4356721018359414
+     ]
+    }
+   },
+   "paired": {},
+   "extra": {
+    "decoder_status": {
+     "average_mle": "done"
+    },
+    "decoder_kind": {
+     "average_mle": "milp"
+    }
+   }
+  }
+ ]
+}

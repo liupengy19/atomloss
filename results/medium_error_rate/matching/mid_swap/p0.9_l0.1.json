@@ -1,0 +1,1447 @@
+{
+ "format": "atomloss.result/1",
+ "config": {
+  "schema": "atomloss/1",
+  "meta": {
+   "name": "p0.9_l0.1",
+   "description": "medium_error_rate campaign (generated from specs/medium_error_rate.toml)",
+   "tags": {
+    "campaign": "medium_error_rate",
+    "family": "matching",
+    "variant": "mid_swap",
+    "composition": "p0.9_l0.1",
+    "pauli_share": 0.9,
+    "loss_share": 0.1,
+    "dset": "base"
+   }
+  },
+  "code": {
+   "variant": "MIDSWAP",
+   "experiment": "MEMORY",
+   "bases": [
+    "Z"
+   ],
+   "rounds_per_distance": 3,
+   "x_order": [
+    "N0",
+    "N3"
+   ],
+   "z_order": [
+    "Z0",
+    "Z3"
+   ],
+   "refill": "UPON_MEASUREMENT"
+  },
+  "noise": {
+   "reset": 0.9,
+   "gate1": 0.9,
+   "gate2": 0.9,
+   "measure": 0.9,
+   "idle_pauli": 0.9,
+   "loss": 0.05,
+   "idle_loss": 0.05,
+   "herald_flip": 0.05
+  },
+  "sweep": {
+   "distances": [
+    3,
+    5,
+    7
+   ],
+   "p": [
+    0.006958448753462604,
+    0.007800554016620499,
+    0.008642659279778392,
+    0.009484764542936288,
+    0.010326869806094183
+   ]
+  },
+  "sampling": {
+   "seed": 48,
+   "shots_per_pattern": 1,
+   "block_patterns": 4096,
+   "patterns": {
+    "type": "BERNOULLI"
+   }
+  },
+  "stopping": {
+   "min_errors": 300,
+   "min_loops": 1,
+   "first_loop_shots": 20000,
+   "growth": 1.5,
+   "max_loop_shots": 40000,
+   "max_shots": 100000000,
+   "max_seconds": 0.0
+  },
+  "ablation": {
+   "loss_on_data": true,
+   "loss_on_ancilla": true,
+   "exclude_boundary_loss": [],
+   "x_error_instead_of_depolarize": false,
+   "noiseless_init": false,
+   "noiseless_final_round": false,
+   "pauli_free_sampling": false
+  },
+  "decoders": {
+   "marginal_matching": {
+    "type": "marginal_matching",
+    "detectors": [
+     "Z_0"
+    ],
+    "observable": ""
+   },
+   "envelope_matching": {
+    "type": "envelope_matching",
+    "detectors": [
+     "Z_0"
+    ],
+    "observable": "",
+    "envelope": "pauli",
+    "scale": 1.0,
+    "weights": {
+     "d3": [
+      0.10546875000000001,
+      0.5015625
+     ],
+     "d5": [
+      0.165625,
+      0.5687499999999999
+     ],
+     "d7": [
+      0.08828125,
+      0.5484375
+     ]
+    }
+   }
+  },
+  "runtime": {
+   "workers": 0,
+   "chunk_seconds": 30.0,
+   "save_shots": false,
+   "save_syndromes": false,
+   "log_level": "INFO"
+  }
+ },
+ "config_hash": "sha256:c2c0cf2f61503f4f04dcd9625c0c30940b21a0a117aa359d7afb9e8844171f80",
+ "physics_hash": "sha256:309dabcec4630244bde2b4f9a9839d0201c09faa14db2d2d32f86d27ea2a23ee",
+ "rng_layout": 1,
+ "provenance": {
+  "atomloss": "0.1.0",
+  "git": {
+   "commit": "97e025f2d9d8f6076fd1c50d987a2b5bb7d190c6",
+   "dirty": true
+  },
+  "python": "3.13.15",
+  "packages": {
+   "stim": "1.16.0",
+   "numpy": "2.5.3",
+   "scipy": "1.18.1",
+   "pymatching": "2.4.0",
+   "gurobipy": "13.0.3",
+   "matplotlib": "3.11.1"
+  },
+  "host": "qec5",
+  "platform": "Linux-7.0.0-31-generic-x86_64-with-glibc2.43",
+  "cpu": "AMD EPYC 7763 64-Core Processor",
+  "logical_cpus": 256,
+  "available_cpus": 256,
+  "workers": 128,
+  "command": "/home/cc/qec-loss/.venv/bin/atomloss batch configs/near_threshold/envelope_matching configs/near_threshold/marginal_matching configs/large_distance configs/medium_error_rate/matching configs/small_error_rate/matching configs/reset_measurement --workers 128",
+  "created": "2026-10-24T08:43:57Z",
+  "updated": "2026-10-24T09:17:58Z",
+  "config_path": "/home/cc/qec-loss/configs/medium_error_rate/matching/mid_swap/p0.9_l0.1.toml",
+  "engine": {
+   "tasks": 173144,
+   "retries": 0,
+   "hard_timeout_kills": 0,
+   "crashes": 0,
+   "workers": 128,
+   "workers_spawned": 128,
+   "busy_seconds": 249040.46484589862,
+   "worker_seconds": 249516.52322326097,
+   "utilisation": 0.9980920767442066,
+   "wall_seconds": 1957.6712568370003,
+   "configs": 169,
+   "points": 2760,
+   "max_active_points": 64
+  }
+ },
+ "status": "done",
+ "points": [
+  {
+   "d": 3,
+   "p": 0.006958448753462604,
+   "p_index": 0,
+   "rounds": 9,
+   "status": "done",
+   "circuit": {
+    "sha256": "7c99fb356dcf5247a0234d5b16e99e87a57a291f00107b30e99eca79f5b7cee7",
+    "num_qubits": 17,
+    "num_detectors": 76,
+    "num_observables": 1,
+    "num_measurements": 85,
+    "num_loss_sites": 673
+   },
+   "loops": 1,
+   "loop_shots": [
+    20000
+   ],
+   "seconds": {
+    "build": 0.0026704200008680345,
+    "prepare_marginal_matching": 0.03493891700054519,
+    "prepare_envelope_matching": 0.026525782001044718,
+    "prepare": 0.061464699001589906,
+    "sample": 0.04040246499971545,
+    "decode_marginal_matching": 0.35903251499985345,
+    "decode_envelope_matching": 0.3736629380018712,
+    "wall": 0.8144650439990073
+   },
+   "decoders": {
+    "marginal_matching": {
+     "patterns": 20000,
+     "m": 1,
+     "shots": 20000,
+     "errors": 2248,
+     "sum_sq": 2248,
+     "solver_timeouts": 0,
+     "hard_timeouts": 0,
+     "flag_no_candidate": 0,
+     "unmatched": 0,
+     "decode_seconds": 0.35903251499985345,
+     "ler": 0.1124,
+     "ler_se": 0.0022335087705382763,
+     "ci95": [
+      0.10809662763690014,
+      0.11685224615605233
+     ]
+    },
+    "envelope_matching": {
+     "patterns": 20000,
+     "m": 1,
+     "shots": 20000,
+     "errors": 2262,
+     "sum_sq": 2262,
+     "solver_timeouts": 0,
+     "hard_timeouts": 0,
+     "flag_no_candidate": 0,
+     "unmatched": 0,
+     "decode_seconds": 0.3736629380018712,
+     "ler": 0.1131,
+     "ler_se": 0.0022395692182904676,
+     "ci95": [
+      0.10878462007616538,
+      0.11756398485286795
+     ]
+    }
+   },
+   "paired": {
+    "marginal_matching|envelope_matching": {
+     "shots": 20000,
+     "a_only": 49,
+     "b_only": 63,
+     "sum_ka_kb": 2199
+    }
+   },
+   "extra": {
+    "decoder_status": {
+     "marginal_matching": "done",
+     "envelope_matching": "done"
+    },
+    "decoder_kind": {
+     "marginal_matching": "matching",
+     "envelope_matching": "matching"
+    }
+   }
+  },
+  {
+   "d": 3,
+   "p": 0.007800554016620499,
+   "p_index": 1,
+   "rounds": 9,
+   "status": "done",
+   "circuit": {
+    "sha256": "df4dfed21b8c180252755f30a2760052cee17fd6e34f765e41336fbc25544267",
+    "num_qubits": 17,
+    "num_detectors": 76,
+    "num_observables": 1,
+    "num_measurements": 85,
+    "num_loss_sites": 673
+   },
+   "loops": 1,
+   "loop_shots": [
+    20000
+   ],
+   "seconds": {
+    "build": 0.0026097049994859844,
+    "prepare_marginal_matching": 0.02679740300118283,
+    "prepare_envelope_matching": 0.014733786001670524,
+    "prepare": 0.04153118900285335,
+    "sample": 0.0609227210006793,
+    "decode_marginal_matching": 0.40511282100123935,
+    "decode_envelope_matching": 0.4110152900011599,
+    "wall": 0.9152909809999983
+   },
+   "decoders": {
+    "marginal_matching": {
+     "patterns": 20000,
+     "m": 1,
+     "shots": 20000,
+     "errors": 2663,
+     "sum_sq": 2663,
+     "solver_timeouts": 0,
+     "hard_timeouts": 0,
+     "flag_no_candidate": 0,
+     "unmatched": 0,
+     "decode_seconds": 0.40511282100123935,
+     "ler": 0.13315,
+     "ler_se": 0.0024023618466255466,
+     "ci95": [
+      0.12851183430858737,
+      0.13792906958961854
+     ]
+    },
+    "envelope_matching": {
+     "patterns": 20000,
+     "m": 1,
+     "shots": 20000,
+     "errors": 2650,
+     "sum_sq": 2650,
+     "solver_timeouts": 0,
+     "hard_timeouts": 0,
+     "flag_no_candidate": 0,
+     "unmatched": 0,
+     "decode_seconds": 0.4110152900011599,
+     "ler": 0.1325,
+     "ler_se": 0.0023973891786157058,
+     "ci95": [
+      0.12787170148611435,
+      0.1372694520714451
+     ]
+    }
+   },
+   "paired": {
+    "marginal_matching|envelope_matching": {
+     "shots": 20000,
+     "a_only": 67,
+     "b_only": 54,
+     "sum_ka_kb": 2596
+    }
+   },
+   "extra": {
+    "decoder_status": {
+     "marginal_matching": "done",
+     "envelope_matching": "done"
+    },
+    "decoder_kind": {
+     "marginal_matching": "matching",
+     "envelope_matching": "matching"
+    }
+   }
+  },
+  {
+   "d": 3,
+   "p": 0.008642659279778392,
+   "p_index": 2,
+   "rounds": 9,
+   "status": "done",
+   "circuit": {
+    "sha256": "d68821d93b3bd4e9cfa0b87761b1992e4f94fb8e913cf695d61936506cfd773a",
+    "num_qubits": 17,
+    "num_detectors": 76,
+    "num_observables": 1,
+    "num_measurements": 85,
+    "num_loss_sites": 673
+   },
+   "loops": 1,
+   "loop_shots": [
+    20000
+   ],
+   "seconds": {
+    "build": 0.0025328510000690585,
+    "prepare_marginal_matching": 0.04991730300025665,
+    "prepare_envelope_matching": 0.025736928999322117,
+    "prepare": 0.07565423199957877,
+    "sample": 0.03416232400013541,
+    "decode_marginal_matching": 0.44922031199894263,
+    "decode_envelope_matching": 0.3845219310023822,
+    "wall": 0.8807443949990557
+   },
+   "decoders": {
+    "marginal_matching": {
+     "patterns": 20000,
+     "m": 1,
+     "shots": 20000,
+     "errors": 3126,
+     "sum_sq": 3126,
+     "solver_timeouts": 0,
+     "hard_timeouts": 0,
+     "flag_no_candidate": 0,
+     "unmatched": 0,
+     "decode_seconds": 0.44922031199894263,
+     "ler": 0.1563,
+     "ler_se": 0.002567848358501649,
+     "ci95": [
+      0.151333166231127,
+      0.16139884595318096
+     ]
+    },
+    "envelope_matching": {
+     "patterns": 20000,
+     "m": 1,
+     "shots": 20000,
+     "errors": 3109,
+     "sum_sq": 3109,
+     "solver_timeouts": 0,
+     "hard_timeouts": 0,
+     "flag_no_candidate": 0,
+     "unmatched": 0,
+     "decode_seconds": 0.3845219310023822,
+     "ler": 0.15545,
+     "ler_se": 0.002562146191116977,
+     "ci95": [
+      0.15049450132787262,
+      0.16053783733405147
+     ]
+    }
+   },
+   "paired": {
+    "marginal_matching|envelope_matching": {
+     "shots": 20000,
+     "a_only": 104,
+     "b_only": 87,
+     "sum_ka_kb": 3022
+    }
+   },
+   "extra": {
+    "decoder_status": {
+     "marginal_matching": "done",
+     "envelope_matching": "done"
+    },
+    "decoder_kind": {
+     "marginal_matching": "matching",
+     "envelope_matching": "matching"
+    }
+   }
+  },
+  {
+   "d": 3,
+   "p": 0.009484764542936288,
+   "p_index": 3,
+   "rounds": 9,
+   "status": "done",
+   "circuit": {
+    "sha256": "aefd7ec4da3eeb5737a66c1b4bd6a69f50509c4e09d5d8efadfaef9082ccac9d",
+    "num_qubits": 17,
+    "num_detectors": 76,
+    "num_observables": 1,
+    "num_measurements": 85,
+    "num_loss_sites": 673
+   },
+   "loops": 1,
+   "loop_shots": [
+    20000
+   ],
+   "seconds": {
+    "build": 0.002566123001088272,
+    "prepare_marginal_matching": 0.04292616100065061,
+    "prepare_envelope_matching": 0.02379661200029659,
+    "prepare": 0.0667227730009472,
+    "sample": 0.04297749599936651,
+    "decode_marginal_matching": 0.4267930009991687,
+    "decode_envelope_matching": 0.38014850900071906,
+    "wall": 0.4304307290003635
+   },
+   "decoders": {
+    "marginal_matching": {
+     "patterns": 20000,
+     "m": 1,
+     "shots": 20000,
+     "errors": 3455,
+     "sum_sq": 3455,
+     "solver_timeouts": 0,
+     "hard_timeouts": 0,
+     "flag_no_candidate": 0,
+     "unmatched": 0,
+     "decode_seconds": 0.4267930009991687,
+     "ler": 0.17275,
+     "ler_se": 0.002673149670605459,
+     "ci95": [
+      0.1675736960177539,
+      0.17805199786445375
+     ]
+    },
+    "envelope_matching": {
+     "patterns": 20000,
+     "m": 1,
+     "shots": 20000,
+     "errors": 3412,
+     "sum_sq": 3412,
+     "solver_timeouts": 0,
+     "hard_timeouts": 0,
+     "flag_no_candidate": 0,
+     "unmatched": 0,
+     "decode_seconds": 0.38014850900071906,
+     "ler": 0.1706,
+     "ler_se": 0.0026599127348068846,
+     "ci95": [
+      0.16545004347227066,
+      0.17587647620626018
+     ]
+    }
+   },
+   "paired": {
+    "marginal_matching|envelope_matching": {
+     "shots": 20000,
+     "a_only": 125,
+     "b_only": 82,
+     "sum_ka_kb": 3330
+    }
+   },
+   "extra": {
+    "decoder_status": {
+     "marginal_matching": "done",
+     "envelope_matching": "done"
+    },
+    "decoder_kind": {
+     "marginal_matching": "matching",
+     "envelope_matching": "matching"
+    }
+   }
+  },
+  {
+   "d": 3,
+   "p": 0.010326869806094183,
+   "p_index": 4,
+   "rounds": 9,
+   "status": "done",
+   "circuit": {
+    "sha256": "fcaff8db3c45cc748be86f5cb5644c0621d18234d65f6751a895d945445ac392",
+    "num_qubits": 17,
+    "num_detectors": 76,
+    "num_observables": 1,
+    "num_measurements": 85,
+    "num_loss_sites": 673
+   },
+   "loops": 1,
+   "loop_shots": [
+    20000
+   ],
+   "seconds": {
+    "build": 0.002864755000700825,
+    "prepare_marginal_matching": 0.04142793500068365,
+    "prepare_envelope_matching": 0.025986949000071036,
+    "prepare": 0.06741488400075468,
+    "sample": 0.03612613400036935,
+    "decode_marginal_matching": 0.4670129709993489,
+    "decode_envelope_matching": 0.42717706300027203,
+    "wall": 0.33763536799961
+   },
+   "decoders": {
+    "marginal_matching": {
+     "patterns": 20000,
+     "m": 1,
+     "shots": 20000,
+     "errors": 4119,
+     "sum_sq": 4119,
+     "solver_timeouts": 0,
+     "hard_timeouts": 0,
+     "flag_no_candidate": 0,
+     "unmatched": 0,
+     "decode_seconds": 0.4670129709993489,
+     "ler": 0.20595,
+     "ler_se": 0.0028595696760066185,
+     "ci95": [
+      0.20040207113583058,
+      0.2116108709147826
+     ]
+    },
+    "envelope_matching": {
+     "patterns": 20000,
+     "m": 1,
+     "shots": 20000,
+     "errors": 4112,
+     "sum_sq": 4112,
+     "solver_timeouts": 0,
+     "hard_timeouts": 0,
+     "flag_no_candidate": 0,
+     "unmatched": 0,
+     "decode_seconds": 0.42717706300027203,
+     "ler": 0.2056,
+     "ler_se": 0.0028577684199418783,
+     "ci95": [
+      0.20005566755237741,
+      0.21125740893019535
+     ]
+    }
+   },
+   "paired": {
+    "marginal_matching|envelope_matching": {
+     "shots": 20000,
+     "a_only": 140,
+     "b_only": 133,
+     "sum_ka_kb": 3979
+    }
+   },
+   "extra": {
+    "decoder_status": {
+     "marginal_matching": "done",
+     "envelope_matching": "done"
+    },
+    "decoder_kind": {
+     "marginal_matching": "matching",
+     "envelope_matching": "matching"
+    }
+   }
+  },
+  {
+   "d": 5,
+   "p": 0.006958448753462604,
+   "p_index": 0,
+   "rounds": 15,
+   "status": "done",
+   "circuit": {
+    "sha256": "d7ae93efa5f774076fcf5d2fee120ac2ad11f92305afbd5691532a818ee8e1ef",
+    "num_qubits": 49,
+    "num_detectors": 372,
+    "num_observables": 1,
+    "num_measurements": 397,
+    "num_loss_sites": 3237
+   },
+   "loops": 1,
+   "loop_shots": [
+    20000
+   ],
+   "seconds": {
+    "build": 0.007203369999842835,
+    "prepare_marginal_matching": 0.13859544700062543,
+    "prepare_envelope_matching": 0.11639406399990548,
+    "prepare": 0.2549895110005309,
+    "sample": 0.3410142379980243,
+    "decode_marginal_matching": 9.248697222999908,
+    "decode_envelope_matching": 8.99365797199789,
+    "wall": 3.4571345309996104
+   },
+   "decoders": {
+    "marginal_matching": {
+     "patterns": 20000,
+     "m": 1,
+     "shots": 20000,
+     "errors": 1922,
+     "sum_sq": 1922,
+     "solver_timeouts": 0,
+     "hard_timeouts": 0,
+     "flag_no_candidate": 0,
+     "unmatched": 0,
+     "decode_seconds": 9.248697222999908,
+     "ler": 0.0961,
+     "ler_se": 0.0020840961285011885,
+     "ci95": [
+      0.09209246965275092,
+      0.10026266482860488
+     ]
+    },
+    "envelope_matching": {
+     "patterns": 20000,
+     "m": 1,
+     "shots": 20000,
+     "errors": 1895,
+     "sum_sq": 1895,
+     "solver_timeouts": 0,
+     "hard_timeouts": 0,
+     "flag_no_candidate": 0,
+     "unmatched": 0,
+     "decode_seconds": 8.99365797199789,
+     "ler": 0.09475,
+     "ler_se": 0.0020709505829004807,
+     "ci95": [
+      0.09076848159981044,
+      0.09888717140481804
+     ]
+    }
+   },
+   "paired": {
+    "marginal_matching|envelope_matching": {
+     "shots": 20000,
+     "a_only": 78,
+     "b_only": 51,
+     "sum_ka_kb": 1844
+    }
+   },
+   "extra": {
+    "decoder_status": {
+     "marginal_matching": "done",
+     "envelope_matching": "done"
+    },
+    "decoder_kind": {
+     "marginal_matching": "matching",
+     "envelope_matching": "matching"
+    }
+   }
+  },
+  {
+   "d": 5,
+   "p": 0.007800554016620499,
+   "p_index": 1,
+   "rounds": 15,
+   "status": "done",
+   "circuit": {
+    "sha256": "06b5a3a2730869c6c24726af697f44c07c873c968106df1ca5c6de3980e567d9",
+    "num_qubits": 49,
+    "num_detectors": 372,
+    "num_observables": 1,
+    "num_measurements": 397,
+    "num_loss_sites": 3237
+   },
+   "loops": 1,
+   "loop_shots": [
+    20000
+   ],
+   "seconds": {
+    "build": 0.006982937000429956,
+    "prepare_marginal_matching": 0.07826809600010165,
+    "prepare_envelope_matching": 0.06570028100031777,
+    "prepare": 0.14396837700041942,
+    "sample": 1.0046904479986551,
+    "decode_marginal_matching": 11.54132094399938,
+    "decode_envelope_matching": 11.142794403000153,
+    "wall": 1.8989321680001012
+   },
+   "decoders": {
+    "marginal_matching": {
+     "patterns": 20000,
+     "m": 1,
+     "shots": 20000,
+     "errors": 2632,
+     "sum_sq": 2632,
+     "solver_timeouts": 0,
+     "hard_timeouts": 0,
+     "flag_no_candidate": 0,
+     "unmatched": 0,
+     "decode_seconds": 11.54132094399938,
+     "ler": 0.1316,
+     "ler_se": 0.0023904722792548534,
+     "ci95": [
+      0.12698542575867972,
+      0.1363560734810615
+     ]
+    },
+    "envelope_matching": {
+     "patterns": 20000,
+     "m": 1,
+     "shots": 20000,
+     "errors": 2611,
+     "sum_sq": 2611,
+     "solver_timeouts": 0,
+     "hard_timeouts": 0,
+     "flag_no_candidate": 0,
+     "unmatched": 0,
+     "decode_seconds": 11.142794403000153,
+     "ler": 0.13055,
+     "ler_se": 0.002382355694671305,
+     "ci95": [
+      0.1259515292130079,
+      0.13529037332261207
+     ]
+    }
+   },
+   "paired": {
+    "marginal_matching|envelope_matching": {
+     "shots": 20000,
+     "a_only": 92,
+     "b_only": 71,
+     "sum_ka_kb": 2540
+    }
+   },
+   "extra": {
+    "decoder_status": {
+     "marginal_matching": "done",
+     "envelope_matching": "done"
+    },
+    "decoder_kind": {
+     "marginal_matching": "matching",
+     "envelope_matching": "matching"
+    }
+   }
+  },
+  {
+   "d": 5,
+   "p": 0.008642659279778392,
+   "p_index": 2,
+   "rounds": 15,
+   "status": "done",
+   "circuit": {
+    "sha256": "9574187f89f8b995485d51069c380665a3fff0c831eaddd58426e2fc735e4d60",
+    "num_qubits": 49,
+    "num_detectors": 372,
+    "num_observables": 1,
+    "num_measurements": 397,
+    "num_loss_sites": 3237
+   },
+   "loops": 1,
+   "loop_shots": [
+    20000
+   ],
+   "seconds": {
+    "build": 0.007013473999904818,
+    "prepare_marginal_matching": 0.08981677399970067,
+    "prepare_envelope_matching": 0.07259621400044125,
+    "prepare": 0.16241298800014192,
+    "sample": 1.1860698060008872,
+    "decode_marginal_matching": 12.08463478098929,
+    "decode_envelope_matching": 12.14191030800066,
+    "wall": 1.3479693450008199
+   },
+   "decoders": {
+    "marginal_matching": {
+     "patterns": 20000,
+     "m": 1,
+     "shots": 20000,
+     "errors": 3179,
+     "sum_sq": 3179,
+     "solver_timeouts": 0,
+     "hard_timeouts": 0,
+     "flag_no_candidate": 0,
+     "unmatched": 0,
+     "decode_seconds": 12.08463478098929,
+     "ler": 0.15895,
+     "ler_se": 0.0025854552991601302,
+     "ci95": [
+      0.15394816120541605,
+      0.16408283313691224
+     ]
+    },
+    "envelope_matching": {
+     "patterns": 20000,
+     "m": 1,
+     "shots": 20000,
+     "errors": 3156,
+     "sum_sq": 3156,
+     "solver_timeouts": 0,
+     "hard_timeouts": 0,
+     "flag_no_candidate": 0,
+     "unmatched": 0,
+     "decode_seconds": 12.14191030800066,
+     "ler": 0.1578,
+     "ler_se": 0.002577846051360171,
+     "ci95": [
+      0.15281329036016814,
+      0.1629181456871702
+     ]
+    }
+   },
+   "paired": {
+    "marginal_matching|envelope_matching": {
+     "shots": 20000,
+     "a_only": 114,
+     "b_only": 91,
+     "sum_ka_kb": 3065
+    }
+   },
+   "extra": {
+    "decoder_status": {
+     "marginal_matching": "done",
+     "envelope_matching": "done"
+    },
+    "decoder_kind": {
+     "marginal_matching": "matching",
+     "envelope_matching": "matching"
+    }
+   }
+  },
+  {
+   "d": 5,
+   "p": 0.009484764542936288,
+   "p_index": 3,
+   "rounds": 15,
+   "status": "done",
+   "circuit": {
+    "sha256": "9ae8df32e3811be3a0092b600fe126f743bcae7a33ff31d2b294bc55f8d95316",
+    "num_qubits": 49,
+    "num_detectors": 372,
+    "num_observables": 1,
+    "num_measurements": 397,
+    "num_loss_sites": 3237
+   },
+   "loops": 1,
+   "loop_shots": [
+    20000
+   ],
+   "seconds": {
+    "build": 0.007012342000962235,
+    "prepare_marginal_matching": 0.0799812050008768,
+    "prepare_envelope_matching": 0.06726465099927736,
+    "prepare": 0.14724585600015416,
+    "sample": 1.175038739997035,
+    "decode_marginal_matching": 12.378479894003249,
+    "decode_envelope_matching": 11.949567091000063,
+    "wall": 1.4845958160003647
+   },
+   "decoders": {
+    "marginal_matching": {
+     "patterns": 20000,
+     "m": 1,
+     "shots": 20000,
+     "errors": 3784,
+     "sum_sq": 3784,
+     "solver_timeouts": 0,
+     "hard_timeouts": 0,
+     "flag_no_candidate": 0,
+     "unmatched": 0,
+     "decode_seconds": 12.378479894003249,
+     "ler": 0.1892,
+     "ler_se": 0.0027695760555681405,
+     "ci95": [
+      0.18383161155445646,
+      0.19468776402565094
+     ]
+    },
+    "envelope_matching": {
+     "patterns": 20000,
+     "m": 1,
+     "shots": 20000,
+     "errors": 3751,
+     "sum_sq": 3751,
+     "solver_timeouts": 0,
+     "hard_timeouts": 0,
+     "flag_no_candidate": 0,
+     "unmatched": 0,
+     "decode_seconds": 11.949567091000063,
+     "ler": 0.18755,
+     "ler_se": 0.00276027731062326,
+     "ci95": [
+      0.18220014727396114,
+      0.19301986205681285
+     ]
+    }
+   },
+   "paired": {
+    "marginal_matching|envelope_matching": {
+     "shots": 20000,
+     "a_only": 151,
+     "b_only": 118,
+     "sum_ka_kb": 3633
+    }
+   },
+   "extra": {
+    "decoder_status": {
+     "marginal_matching": "done",
+     "envelope_matching": "done"
+    },
+    "decoder_kind": {
+     "marginal_matching": "matching",
+     "envelope_matching": "matching"
+    }
+   }
+  },
+  {
+   "d": 5,
+   "p": 0.010326869806094183,
+   "p_index": 4,
+   "rounds": 15,
+   "status": "done",
+   "circuit": {
+    "sha256": "a3ebd9e22f7e3f5b9477d9a6c9386871c7719a819817d132b682af8a97f6fff7",
+    "num_qubits": 49,
+    "num_detectors": 372,
+    "num_observables": 1,
+    "num_measurements": 397,
+    "num_loss_sites": 3237
+   },
+   "loops": 1,
+   "loop_shots": [
+    20000
+   ],
+   "seconds": {
+    "build": 0.007106298999133287,
+    "prepare_marginal_matching": 0.07830918199942971,
+    "prepare_envelope_matching": 0.06592735800040828,
+    "prepare": 0.144236539999838,
+    "sample": 0.7201962669932982,
+    "decode_marginal_matching": 12.857122053992498,
+    "decode_envelope_matching": 12.749842714007173,
+    "wall": 1.9260235780002404
+   },
+   "decoders": {
+    "marginal_matching": {
+     "patterns": 20000,
+     "m": 1,
+     "shots": 20000,
+     "errors": 4455,
+     "sum_sq": 4455,
+     "solver_timeouts": 0,
+     "hard_timeouts": 0,
+     "flag_no_candidate": 0,
+     "unmatched": 0,
+     "decode_seconds": 12.857122053992498,
+     "ler": 0.22275,
+     "ler_se": 0.0029422873292281274,
+     "ci95": [
+      0.2170367754073144,
+      0.22856971390923894
+     ]
+    },
+    "envelope_matching": {
+     "patterns": 20000,
+     "m": 1,
+     "shots": 20000,
+     "errors": 4415,
+     "sum_sq": 4415,
+     "solver_timeouts": 0,
+     "hard_timeouts": 0,
+     "flag_no_candidate": 0,
+     "unmatched": 0,
+     "decode_seconds": 12.749842714007173,
+     "ler": 0.22075,
+     "ler_se": 0.0029328146796375075,
+     "ci95": [
+      0.21505571940307877,
+      0.22655153809610074
+     ]
+    }
+   },
+   "paired": {
+    "marginal_matching|envelope_matching": {
+     "shots": 20000,
+     "a_only": 186,
+     "b_only": 146,
+     "sum_ka_kb": 4269
+    }
+   },
+   "extra": {
+    "decoder_status": {
+     "marginal_matching": "done",
+     "envelope_matching": "done"
+    },
+    "decoder_kind": {
+     "marginal_matching": "matching",
+     "envelope_matching": "matching"
+    }
+   }
+  },
+  {
+   "d": 7,
+   "p": 0.006958448753462604,
+   "p_index": 0,
+   "rounds": 21,
+   "status": "done",
+   "circuit": {
+    "sha256": "82fab9ac66cc027e400f9b631cbac541f4a72cd95f9128cdecebd0835c3e8da7",
+    "num_qubits": 97,
+    "num_detectors": 1032,
+    "num_observables": 1,
+    "num_measurements": 1081,
+    "num_loss_sites": 9005
+   },
+   "loops": 1,
+   "loop_shots": [
+    20000
+   ],
+   "seconds": {
+    "build": 0.01581589999841526,
+    "prepare_marginal_matching": 0.21397095400061517,
+    "prepare_envelope_matching": 0.20471833199917455,
+    "prepare": 0.4186892859997897,
+    "sample": 2.9860785310011124,
+    "decode_marginal_matching": 38.71729931400114,
+    "decode_envelope_matching": 37.67250885599606,
+    "wall": 2.919429575000322
+   },
+   "decoders": {
+    "marginal_matching": {
+     "patterns": 20000,
+     "m": 1,
+     "shots": 20000,
+     "errors": 1524,
+     "sum_sq": 1524,
+     "solver_timeouts": 0,
+     "hard_timeouts": 0,
+     "flag_no_candidate": 0,
+     "unmatched": 0,
+     "decode_seconds": 38.71729931400114,
+     "ler": 0.0762,
+     "ler_se": 0.0018761273924495733,
+     "ci95": [
+      0.07260369923861079,
+      0.07995907865987545
+     ]
+    },
+    "envelope_matching": {
+     "patterns": 20000,
+     "m": 1,
+     "shots": 20000,
+     "errors": 1489,
+     "sum_sq": 1489,
+     "solver_timeouts": 0,
+     "hard_timeouts": 0,
+     "flag_no_candidate": 0,
+     "unmatched": 0,
+     "decode_seconds": 37.67250885599606,
+     "ler": 0.07445,
+     "ler_se": 0.0018562144681064149,
+     "ci95": [
+      0.07089304299235372,
+      0.07817040706593043
+     ]
+    }
+   },
+   "paired": {
+    "marginal_matching|envelope_matching": {
+     "shots": 20000,
+     "a_only": 79,
+     "b_only": 44,
+     "sum_ka_kb": 1445
+    }
+   },
+   "extra": {
+    "decoder_status": {
+     "marginal_matching": "done",
+     "envelope_matching": "done"
+    },
+    "decoder_kind": {
+     "marginal_matching": "matching",
+     "envelope_matching": "matching"
+    }
+   }
+  },
+  {
+   "d": 7,
+   "p": 0.007800554016620499,
+   "p_index": 1,
+   "rounds": 21,
+   "status": "done",
+   "circuit": {
+    "sha256": "a05adacd6eebbd07a0eabddf1955d9ff234b2275ead31a74491f5e1101f7a9c3",
+    "num_qubits": 97,
+    "num_detectors": 1032,
+    "num_observables": 1,
+    "num_measurements": 1081,
+    "num_loss_sites": 9005
+   },
+   "loops": 1,
+   "loop_shots": [
+    20000
+   ],
+   "seconds": {
+    "build": 0.015981231001205742,
+    "prepare_marginal_matching": 0.2138414710007055,
+    "prepare_envelope_matching": 0.2053258839987393,
+    "prepare": 0.4191673549994448,
+    "sample": 2.4372474549982144,
+    "decode_marginal_matching": 39.11672929198903,
+    "decode_envelope_matching": 38.779714065005464,
+    "wall": 124.84722896199855
+   },
+   "decoders": {
+    "marginal_matching": {
+     "patterns": 20000,
+     "m": 1,
+     "shots": 20000,
+     "errors": 2200,
+     "sum_sq": 2200,
+     "solver_timeouts": 0,
+     "hard_timeouts": 0,
+     "flag_no_candidate": 0,
+     "unmatched": 0,
+     "decode_seconds": 39.11672929198903,
+     "ler": 0.11,
+     "ler_se": 0.0022125200026752554,
+     "ci95": [
+      0.10573820788665986,
+      0.11441158772544402
+     ]
+    },
+    "envelope_matching": {
+     "patterns": 20000,
+     "m": 1,
+     "shots": 20000,
+     "errors": 2139,
+     "sum_sq": 2139,
+     "solver_timeouts": 0,
+     "hard_timeouts": 0,
+     "flag_no_candidate": 0,
+     "unmatched": 0,
+     "decode_seconds": 38.779714065005464,
+     "ler": 0.10695,
+     "ler_se": 0.0021853657968823686,
+     "ci95": [
+      0.10274199146295146,
+      0.11130897562765735
+     ]
+    }
+   },
+   "paired": {
+    "marginal_matching|envelope_matching": {
+     "shots": 20000,
+     "a_only": 118,
+     "b_only": 57,
+     "sum_ka_kb": 2082
+    }
+   },
+   "extra": {
+    "decoder_status": {
+     "marginal_matching": "done",
+     "envelope_matching": "done"
+    },
+    "decoder_kind": {
+     "marginal_matching": "matching",
+     "envelope_matching": "matching"
+    }
+   }
+  },
+  {
+   "d": 7,
+   "p": 0.008642659279778392,
+   "p_index": 2,
+   "rounds": 21,
+   "status": "done",
+   "circuit": {
+    "sha256": "2fd735a713662cb8a45d397ef366081b6284fea84d0169d447cafb3e5bf8f04e",
+    "num_qubits": 97,
+    "num_detectors": 1032,
+    "num_observables": 1,
+    "num_measurements": 1081,
+    "num_loss_sites": 9005
+   },
+   "loops": 1,
+   "loop_shots": [
+    20000
+   ],
+   "seconds": {
+    "build": 0.01576538600056665,
+    "prepare_marginal_matching": 0.2148291080011404,
+    "prepare_envelope_matching": 0.381278292999923,
+    "prepare": 0.5961074010010634,
+    "sample": 2.249148661005165,
+    "decode_marginal_matching": 40.66790348901122,
+    "decode_envelope_matching": 39.41980661600428,
+    "wall": 124.21250854900063
+   },
+   "decoders": {
+    "marginal_matching": {
+     "patterns": 20000,
+     "m": 1,
+     "shots": 20000,
+     "errors": 3037,
+     "sum_sq": 3037,
+     "solver_timeouts": 0,
+     "hard_timeouts": 0,
+     "flag_no_candidate": 0,
+     "unmatched": 0,
+     "decode_seconds": 40.66790348901122,
+     "ler": 0.15185,
+     "ler_se": 0.0025376959766771714,
+     "ci95": [
+      0.14694309618433035,
+      0.15689062520632088
+     ]
+    },
+    "envelope_matching": {
+     "patterns": 20000,
+     "m": 1,
+     "shots": 20000,
+     "errors": 2969,
+     "sum_sq": 2969,
+     "solver_timeouts": 0,
+     "hard_timeouts": 0,
+     "flag_no_candidate": 0,
+     "unmatched": 0,
+     "decode_seconds": 39.41980661600428,
+     "ler": 0.14845,
+     "ler_se": 0.0025141491447995116,
+     "ci95": [
+      0.14358988253862745,
+      0.15344514476248824
+     ]
+    }
+   },
+   "paired": {
+    "marginal_matching|envelope_matching": {
+     "shots": 20000,
+     "a_only": 176,
+     "b_only": 108,
+     "sum_ka_kb": 2861
+    }
+   },
+   "extra": {
+    "decoder_status": {
+     "marginal_matching": "done",
+     "envelope_matching": "done"
+    },
+    "decoder_kind": {
+     "marginal_matching": "matching",
+     "envelope_matching": "matching"
+    }
+   }
+  },
+  {
+   "d": 7,
+   "p": 0.009484764542936288,
+   "p_index": 3,
+   "rounds": 21,
+   "status": "done",
+   "circuit": {
+    "sha256": "840ccbaa87650a9fdd63901129ae9c96884293d3015f805a80947d71b5dbea84",
+    "num_qubits": 97,
+    "num_detectors": 1032,
+    "num_observables": 1,
+    "num_measurements": 1081,
+    "num_loss_sites": 9005
+   },
+   "loops": 1,
+   "loop_shots": [
+    20000
+   ],
+   "seconds": {
+    "build": 0.01567685899863136,
+    "prepare_marginal_matching": 0.22393958300017403,
+    "prepare_envelope_matching": 0.3409315910012083,
+    "prepare": 0.5648711740013823,
+    "sample": 1.9593215749955561,
+    "decode_marginal_matching": 42.332332363992464,
+    "decode_envelope_matching": 40.54039639000075,
+    "wall": 123.96244142199976
+   },
+   "decoders": {
+    "marginal_matching": {
+     "patterns": 20000,
+     "m": 1,
+     "shots": 20000,
+     "errors": 3913,
+     "sum_sq": 3913,
+     "solver_timeouts": 0,
+     "hard_timeouts": 0,
+     "flag_no_candidate": 0,
+     "unmatched": 0,
+     "decode_seconds": 42.332332363992464,
+     "ler": 0.19565,
+     "ler_se": 0.0028051644020210507,
+     "ci95": [
+      0.19021064515251923,
+      0.20120625303861872
+     ]
+    },
+    "envelope_matching": {
+     "patterns": 20000,
+     "m": 1,
+     "shots": 20000,
+     "errors": 3882,
+     "sum_sq": 3882,
+     "solver_timeouts": 0,
+     "hard_timeouts": 0,
+     "flag_no_candidate": 0,
+     "unmatched": 0,
+     "decode_seconds": 40.54039639000075,
+     "ler": 0.1941,
+     "ler_se": 0.0027967213988041653,
+     "ci95": [
+      0.1886774850962426,
+      0.19964000843643065
+     ]
+    }
+   },
+   "paired": {
+    "marginal_matching|envelope_matching": {
+     "shots": 20000,
+     "a_only": 201,
+     "b_only": 170,
+     "sum_ka_kb": 3712
+    }
+   },
+   "extra": {
+    "decoder_status": {
+     "marginal_matching": "done",
+     "envelope_matching": "done"
+    },
+    "decoder_kind": {
+     "marginal_matching": "matching",
+     "envelope_matching": "matching"
+    }
+   }
+  },
+  {
+   "d": 7,
+   "p": 0.010326869806094183,
+   "p_index": 4,
+   "rounds": 21,
+   "status": "done",
+   "circuit": {
+    "sha256": "5de540fab7797bd3042a204766f94e777bd656a01c9a5c71c8890e61de7f18bc",
+    "num_qubits": 97,
+    "num_detectors": 1032,
+    "num_observables": 1,
+    "num_measurements": 1081,
+    "num_loss_sites": 9005
+   },
+   "loops": 1,
+   "loop_shots": [
+    20000
+   ],
+   "seconds": {
+    "build": 0.015651181000066572,
+    "prepare_marginal_matching": 0.3746894270007033,
+    "prepare_envelope_matching": 0.2698836979998305,
+    "prepare": 0.6445731250005338,
+    "sample": 2.008428738992734,
+    "decode_marginal_matching": 42.23473058800846,
+    "decode_envelope_matching": 40.029575416003354,
+    "wall": 123.2044245599991
+   },
+   "decoders": {
+    "marginal_matching": {
+     "patterns": 20000,
+     "m": 1,
+     "shots": 20000,
+     "errors": 4804,
+     "sum_sq": 4804,
+     "solver_timeouts": 0,
+     "hard_timeouts": 0,
+     "flag_no_candidate": 0,
+     "unmatched": 0,
+     "decode_seconds": 42.23473058800846,
+     "ler": 0.2402,
+     "ler_se": 0.0030208697891028233,
+     "ci95": [
+      0.2343294557938388,
+      0.24617033112930115
+     ]
+    },
+    "envelope_matching": {
+     "patterns": 20000,
+     "m": 1,
+     "shots": 20000,
+     "errors": 4736,
+     "sum_sq": 4736,
+     "solver_timeouts": 0,
+     "hard_timeouts": 0,
+     "flag_no_candidate": 0,
+     "unmatched": 0,
+     "decode_seconds": 40.029575416003354,
+     "ler": 0.2368,
+     "ler_se": 0.003006117069741604,
+     "ci95": [
+      0.23095901417350856,
+      0.2427420786600959
+     ]
+    }
+   },
+   "paired": {
+    "marginal_matching|envelope_matching": {
+     "shots": 20000,
+     "a_only": 280,
+     "b_only": 212,
+     "sum_ka_kb": 4524
+    }
+   },
+   "extra": {
+    "decoder_status": {
+     "marginal_matching": "done",
+     "envelope_matching": "done"
+    },
+    "decoder_kind": {
+     "marginal_matching": "matching",
+     "envelope_matching": "matching"
+    }
+   }
+  }
+ ]
+}

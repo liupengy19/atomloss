@@ -110,10 +110,11 @@ out of `weights`, so the decoder uses its default weights (0.1, 0.5) there and `
 --dry-run` notes the missing weights. Configs without loss get no weights, before and after
 tuning (the weights change nothing there, and `atomloss tune` gives none).
 
-The table ships empty, so the Envelope-Matching configs (`near_threshold/envelope_matching`,
-`large_distance`, `medium_error_rate/matching`, `small_error_rate/matching`) are run only after the
-tuning. Every other config, the MILP ones in particular, does not depend on the weights and can run
-right away: filling in the weights changes only the `config_hash` of the Envelope-Matching configs.
+The table holds the weights of the tuning campaign; the Envelope-Matching configs
+(`near_threshold/envelope_matching`, `large_distance`, `medium_error_rate/matching`,
+`small_error_rate/matching`) carry them. Every other config, the MILP ones in particular, does not
+depend on the weights: changing the weights changes only the `config_hash` of the
+Envelope-Matching configs.
 
 ```bash
 M=configs/envelope_matching_tuning/manifest.txt

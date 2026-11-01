@@ -160,8 +160,8 @@ uv run python figures/threshold_vs_composition.py                     # reads re
 
 **Envelope-Matching weights.** The Envelope-Matching configs (`near_threshold/envelope_matching`,
 `large_distance`, `medium_error_rate/matching`, `small_error_rate/matching`) read their weights
-from `specs/tables/envelope_matching_weights.toml`, which ships empty. Run them only after the
-tuning:
+from `specs/tables/envelope_matching_weights.toml`, which holds the weights of the tuning campaign.
+To tune them again:
 
 1. tune the `envelope_matching_tuning` configs with `atomloss tune --values-dir`;
 2. collect the weights into the table with `atomloss tune --collect-only --table`;
@@ -170,12 +170,13 @@ tuning:
 4. run those configs with `atomloss batch`.
 
 [specs/README.md](specs/README.md#envelope-matching-weights) has the exact commands. All other
-configs, the MILP ones in particular, do not depend on the weights and can run right away:
-filling in the weights changes only the `config_hash` of the Envelope-Matching configs, so the
-other results stay current.
+configs, the MILP ones in particular, do not depend on the weights: changing the weights changes
+only the `config_hash` of the Envelope-Matching configs, so the other results stay current.
 
-Simulation results are not part of the repository; `figures/*.py` read them from `results/` (or
-from `--results-root DIR`).
+The result files of the paper run are committed in `results/`, so `figures/*.py` plot right after
+a clone (they read `results/`, or `--results-root DIR`). Their resume ledgers and other run
+sidecars are not committed; `atomloss batch` on a fresh clone therefore reports every config as
+done and reruns nothing.
 
 ## Documentation
 
@@ -205,7 +206,7 @@ configs/
   <campaign>/   configs generated from specs/, with a manifest.txt for atomloss batch
 specs/          campaign specs (atomloss.spec/1) and tables/ (exact p grids, weight-tuning points,
                 Envelope-Matching weights)
-results/        result files mirroring configs/ (not in git)
+results/        result files mirroring configs/ (JSON committed; ledgers and sidecars not in git)
 figures/        one script per paper figure
 tools/          regression-fixture generator (make_fixtures.py), sampler benchmark
 tests/          unit/, golden/, statistical/, integration/ and fixtures/
