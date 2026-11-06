@@ -38,7 +38,9 @@ The usage blocks on this page are the commands' `--help` output at 100 columns.
   `--configs-root` (default `configs`). Logs go to `--log-dir` (default `logs`).
 - **Selectors** of `analyze` and `plot`: `--select key=value`, where `key` is any record column
   or `meta.tags` entry and `a,b` means either value.
-- **Environment.** `ATOMLOSS_CACHE_DIR` moves the decoder preparation cache. atomloss sets
+- **Environment.** `ATOMLOSS_CACHE_DIR` moves the decoder preparation cache.
+  `ATOMLOSS_PYMATCHING_IN_PLACE=0` makes Envelope-BP build a new PyMatching graph per shot even
+  where PyMatching can set edge weights in place (same predictions, slower). atomloss sets
   `OMP/MKL/OPENBLAS/GRB_THREADS=1` so that every worker uses one core.
 
 <!-- usage: atomloss -->
@@ -584,27 +586,30 @@ uv run atomloss bench configs/demo/matching.toml -d 3 -p 0.01 --shots 1000 --rep
 <!-- usage: atomloss tune -->
 ```text
 usage: atomloss tune [-h] --decoder LABEL [--points SEL [SEL ...]] [--shots N]
-                     [--workers N|physical] [--seed S] [--maxfev N] [--write-config |
-                     --values-out FILE | --values-dir DIR] [--configs-root DIR] [--jobs N]
-                     [--skip-existing | --no-skip-existing] [--table FILE] [--table-keys TAG,...]
-                     [--collect-only] [--dry-run]
+                     [--workers N|physical] [--seed S] [--maxfev N] [--start W_TIME W_SPACE]
+                     [--step D_TIME D_SPACE] [--bounds LO HI] [--grid-time W,...]
+                     [--grid-space W,...] [--write-config | --values-out FILE | --values-dir DIR]
+                     [--configs-root DIR] [--jobs N] [--skip-existing | --no-skip-existing]
+                     [--table FILE] [--table-keys TAG,...] [--collect-only] [--dry-run]
                      [--log-level {DEBUG,INFO,WARNING,ERROR,CRITICAL}]
                      INPUT [INPUT ...]
 
 For every selected point (d, p) of a config, sample a fixed set of shots once and run Nelder-Mead
-over (w_time, w_space) of the Envelope-Matching decoder LABEL (start (0.1, 0.5), bounds [0, 0.8],
-at most --maxfev evaluations), minimising its logical error rate on those shots; a point without
-loss is evaluated once at the start and gives no weights (they change nothing there). The tuning
-shots come from a stream that runs never use. The weights of a distance are the median of the best
-weights over its searched p. INPUT is a config, a glob, a directory or a manifest .txt, as for
-'atomloss batch'. Without --values-dir, INPUT names one config, tuned in this process: the result
-is printed, and written with --write-config or --values-out. With --values-dir (needed for several
-configs), each config is tuned by its own 'atomloss tune --values-out' process (--jobs at a time),
-which writes the values file mirroring --configs-root and its log next to it. A values file of the
-same config and settings is resumed (its tuned points outside --points are kept), or skipped when
-it is complete; a file that is not a values file is never overwritten. --table collects the
-complete values files into one weights table for the specs. Exit codes: 0 done, 2 some tuning
-failed or some config has no complete values file for --table, 3 config error.
+over (w_time, w_space) of the Envelope-Matching decoder LABEL (--start, --step, --bounds, at most
+--maxfev evaluations), minimising its logical error rate on those shots. An optional grid prescan
+(--grid-time, --grid-space) is evaluated on the same shots first; its best point (or the start, if
+better) then starts Nelder-Mead. A point without loss is evaluated once at the start and gives no
+weights (they change nothing there). The tuning shots come from a stream that runs never use. The
+weights of a distance are the median of the best weights over its searched p. INPUT is a config, a
+glob, a directory or a manifest .txt, as for 'atomloss batch'. Without --values-dir, INPUT names
+one config, tuned in this process: the result is printed, and written with --write-config or
+--values-out. With --values-dir (needed for several configs), each config is tuned by its own
+'atomloss tune --values-out' process (--jobs at a time), which writes the values file mirroring
+--configs-root and its log next to it. A values file of the same config and settings is resumed
+(its tuned points outside --points are kept), or skipped when it is complete; a file that is not a
+values file is never overwritten. --table collects the complete values files into one weights
+table for the specs. Exit codes: 0 done, 2 some tuning failed or some config has no complete
+values file for --table, 3 config error.
 
 positional arguments:
   INPUT                 config, glob, directory or manifest
@@ -620,7 +625,18 @@ options:
                         default: [runtime].workers (0 = auto) for one config, min(32, CPUs //
                         --jobs) with --values-dir
   --seed S              root seed of the shots (default: [sampling].seed)
-  --maxfev N            maximum objective evaluations per point (default: 100)
+  --maxfev N            maximum Nelder-Mead objective evaluations per point (a grid prescan comes
+                        on top; default: 100)
+  --start W_TIME W_SPACE
+                        start point of the search (default: 0.1 0.5)
+  --step D_TIME D_SPACE
+                        initial simplex: the start and the start moved by D_TIME in w_time and by
+                        D_SPACE in w_space (a step past a bound goes the other way; default: 0.1
+                        0.1)
+  --bounds LO HI        bounds of both weights (default: 0 0.8)
+  --grid-time W,...     grid prescan: w_time values (with --grid-space: their grid; alone: at the
+                        start's w_space); default: no prescan
+  --grid-space W,...    grid prescan: w_space values (alone: at the start's w_time)
   --write-config        write the tuned weights into the decoder's weights table of the config
                         (the file is rewritten in normalized form: comments are lost)
   --values-out FILE     write the tuned weights and per-point results to a values TOML (after
@@ -645,7 +661,14 @@ options:
 
 `tune` fits the two weights (w_time, w_space) of an Envelope-Matching decoder. For every
 selected point it samples one fixed set of shots, using a reserved seed stream that runs never
-use, and runs Nelder–Mead on the logical error rate (start (0.1, 0.5), bounds [0, 0.8]). The
+use, and runs Nelder–Mead on the logical error rate. By default the search starts at (0.1, 0.5)
+with the initial simplex (0.1, 0.5), (0.2, 0.5), (0.1, 0.6) inside the bounds [0, 0.8].
+`--start`, `--step` (the simplex is the start and the start moved by the step along each
+weight) and `--bounds` change that. With `--grid-time` and/or `--grid-space`, a grid prescan
+comes first: every (w_time, w_space) of the grid is evaluated on the same shots after the start
+point (an axis that is left out takes the start's value), and the best of these points (the
+earliest on ties) starts Nelder–Mead, with the simplex moved along. `--maxfev` bounds the
+Nelder–Mead evaluations; the grid comes on top, and every evaluation is in the trace. The
 weights of a distance are the median of the best weights over its searched p values. They are
 written into the config (`--write-config`, which rewrites the file in normalized form and
 changes its hash) or into a values file (`--values-out`). A point without loss channels is not
@@ -660,8 +683,9 @@ grep -A 3 '^\[weights\]' tuned.toml
 ```
 
 The values file (schema `atomloss.tune/1`) records the config's `config_hash` and `meta.tags`,
-the `settings` (shots, seed, `maxfev` and the Nelder–Mead method), whether the tuning is
-`complete`, and every tuned point with its evaluation trace. It is rewritten after every point.
+the `settings` (shots, seed, `maxfev` and the Nelder–Mead method: `x0`, `initial_simplex`,
+`bounds`, `adaptive`, and the `grid` if there is one), whether the tuning is `complete`, and
+every tuned point with its evaluation trace. It is rewritten after every point.
 A rerun with the same config and settings resumes an incomplete file and skips a complete one
 that holds the selected points (`--no-skip-existing` tunes afresh). Tuned points outside
 `--points` stay in the file, so a tuning split by `--points` over several runs adds up;

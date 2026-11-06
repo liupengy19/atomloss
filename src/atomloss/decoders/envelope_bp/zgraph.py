@@ -5,9 +5,10 @@ the matching detectors only (graph-like instance).
 (detector pair, observable). Per shot every contribution has a flip probability ``q``; equal keys
 combine with the independent rule (``1 - 2q = prod (1 - 2 q_i)``), a pair with both observables
 keeps the smaller weight (observable 0 on ties), and the weight of the kept key is ``-ln q``
-(``edge_weight = "neg_log"``, the BeliefMatching rule) or ``ln((1 - q) / q)`` (``"llr"``). The
-graph is built with ``Matching.from_check_matrix`` (virtual boundary node); pairs without any
-contribution are left out.
+(``edge_weight = "neg_log"``, the BeliefMatching rule) or ``ln((1 - q) / q)`` (``"llr"``), in one
+numba pass (``matcher.pair_weights``). The graph is built with ``Matching.from_check_matrix``
+(virtual boundary node); pairs without any contribution are left out. The belief-matching
+sessions instead keep one graph and set its weights in place (``matcher.PairMatcher``).
 
 **Class-conditioned matching** (``ZGraphSession.score``). Given one class per heralded
 measurement the model is graph-like: the rows of the chosen classes are fair coins (weight 0) and
@@ -53,13 +54,20 @@ import scipy.sparse as sp
 
 from atomloss.decoders.envelope_bp.bp import build_shot_graph, run_bp
 from atomloss.decoders.envelope_bp.instance import EnvelopeInstance, csr_lists
-from atomloss.decoders.naive_matching import decode_or_zero
+from atomloss.decoders.envelope_bp.matcher import Q_CLIP, decode_one, pair_weights
 
-__all__ = ["W_ABSENT", "PairTable", "ZGraph", "ZGraphSession", "unmatchable"]
+__all__ = [
+    "Q_CLIP",
+    "W_ABSENT",
+    "PairTable",
+    "ZGraph",
+    "ZGraphSession",
+    "decode_one",
+    "unmatchable",
+]
 
 W_ABSENT = 1000.0  # weight of an envelope pair that no mechanism has, outside the chosen classes
 LOG2 = math.log(2.0)
-Q_CLIP = 1e-14
 
 EdgeWeight = Literal["neg_log", "llr"]
 Key = tuple[tuple[int, ...], bool]
@@ -125,40 +133,42 @@ class PairTable:
         self, keys: np.ndarray, q: np.ndarray, edge_weight: EdgeWeight
     ) -> tuple[np.ndarray, np.ndarray]:
         """(float64 [Q] pair weights, inf for pairs without a contribution; bool [Q] observable
-        of the kept key) of contributions ``keys`` with flip probabilities ``q``."""
+        of the kept key) of contributions ``keys`` with flip probabilities ``q`` (the numba kernel
+        ``matcher.pair_weights``)."""
         k = self.num_keys
-        f = 1.0 - 2.0 * np.clip(q, Q_CLIP, 1.0 - Q_CLIP)
-        log_abs = np.bincount(keys, weights=np.log(np.abs(f) + 1e-300), minlength=k)
-        negative = np.bincount(keys, weights=(f < 0).astype(np.float64), minlength=k)
-        present = np.bincount(keys, minlength=k) > 0
-        prod = np.exp(log_abs) * np.where(negative % 2 == 1, -1.0, 1.0)
-        qq = np.clip(0.5 * (1.0 - prod), Q_CLIP, 1.0 - Q_CLIP)
-        w = -np.log(qq) if edge_weight == "neg_log" else np.log((1.0 - qq) / qq)
-        w = np.where(present, w, np.inf)
-        k0, k1 = self.pair_key[:, 0], self.pair_key[:, 1]
-        w0 = np.where(k0 >= 0, w[k0], np.inf)
-        w1 = np.where(k1 >= 0, w[k1], np.inf)
-        use1 = w1 < w0
-        return np.where(use1, w1, w0), use1
+        w = np.empty(self.num_pairs, dtype=np.float64)
+        obs = np.empty(self.num_pairs, dtype=np.uint64)
+        keys = np.ascontiguousarray(keys, dtype=np.int64)
+        pair_weights(
+            np.ascontiguousarray(q, dtype=np.float64),
+            keys,
+            keys,
+            np.ascontiguousarray(self.pair_key, dtype=np.int64),
+            False,
+            edge_weight == "llr",
+            w,
+            obs,
+            np.empty(k, dtype=np.float64),
+            np.empty(k, dtype=np.int64),
+            np.empty(k, dtype=np.int64),
+        )
+        return w, obs.astype(np.bool_)
+
+    def graph(self, w: np.ndarray, obs: np.ndarray) -> pymatching.Matching:
+        """A new matching graph of the pairs with a finite weight ``w`` (float64 [Q]) and
+        observable ``obs`` ([Q], 0 / 1)."""
+        cols = np.flatnonzero(np.isfinite(w))
+        h = self.H if len(cols) == self.num_pairs else self.H[:, cols]
+        faults = sp.csc_matrix(np.asarray(obs)[cols].astype(np.uint8).reshape(1, -1))
+        return pymatching.Matching.from_check_matrix(
+            h, weights=w[cols], faults_matrix=faults, use_virtual_boundary_node=True
+        )
 
     def matching(
         self, keys: np.ndarray, q: np.ndarray, edge_weight: EdgeWeight
     ) -> pymatching.Matching:
         """The matching graph of contributions ``keys`` with probabilities ``q``."""
-        w, obs = self.weights(keys, q, edge_weight)
-        cols = np.flatnonzero(np.isfinite(w))
-        h = self.H if len(cols) == self.num_pairs else self.H[:, cols]
-        faults = sp.csc_matrix(obs[cols].astype(np.uint8).reshape(1, -1))
-        return pymatching.Matching.from_check_matrix(
-            h, weights=w[cols], faults_matrix=faults, use_virtual_boundary_node=True
-        )
-
-
-def decode_one(matching: pymatching.Matching, syndrome: np.ndarray) -> tuple[bool, bool]:
-    """(predicted flip, no perfect matching) of one uint8 [D] syndrome."""
-    pred, unmatched = decode_or_zero(matching, syndrome.reshape(1, -1))
-    flip = bool(pred[0, 0]) if pred.ndim == 2 and pred.shape[1] else False
-    return flip, bool(unmatched[0])
+        return self.graph(*self.weights(keys, q, edge_weight))
 
 
 def _endpoints(ptr: np.ndarray, det: np.ndarray) -> tuple[np.ndarray, np.ndarray]:

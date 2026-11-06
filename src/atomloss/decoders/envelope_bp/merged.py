@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from atomloss.decoders.envelope_bp.bp import build_attachments, run_bp_merged
+from atomloss.decoders.envelope_bp.bp import build_attachments, run_bp_merged_avg
 
 if TYPE_CHECKING:
     from atomloss.decoders.envelope_bp.instance import EnvelopeInstance
@@ -188,8 +188,14 @@ class MergedGraph:
         gamma: np.ndarray | None = None,
         prior_llr: np.ndarray | None = None,
         stop_on_converge: bool = True,
+        average_from: int = 0,
     ) -> MergedResult:
-        """Run merged BP from ``state`` (updated in place) on uint8 [D] ``syndrome``."""
+        """Run merged BP from ``state`` (updated in place) on uint8 [D] ``syndrome``.
+
+        ``average_from = k > 0``: the result's ``marg`` is the mean of the marginals of
+        iterations k, k + 1, ... (1-based), or those of the last iteration when fewer than k
+        iterations ran or BP stopped early on a converged iteration (``bp.run_bp_merged_avg``);
+        ``hard`` and ``state.memory`` stay those of the last iteration."""
         (
             fac_row_ptr,
             row_var,
@@ -204,7 +210,8 @@ class MergedGraph:
         num_var = self.num_var
         marg = np.zeros(num_var, dtype=np.float64)
         cls_post = np.zeros(len(slot_lp), dtype=np.float64)  # scratch: log class posteriors
-        converged = run_bp_merged(
+        average = np.zeros(num_var if average_from > 0 else 0, dtype=np.float64)
+        converged = run_bp_merged_avg(
             self.var_ptr,
             self.prior_llr if prior_llr is None else prior_llr,
             syndrome,
@@ -231,8 +238,10 @@ class MergedGraph:
             float(alpha),
             float(damping),
             bool(stop_on_converge),
+            int(average_from),
+            average,
         )
-        return MergedResult(marg, state.hard.copy(), converged)
+        return MergedResult(average if average_from > 0 else marg, state.hard.copy(), converged)
 
 
 def _unflagged_rows(inst: EnvelopeInstance, env_var: np.ndarray) -> tuple[np.ndarray, np.ndarray]:

@@ -62,6 +62,7 @@ __all__ = [
     "mixture_update_rows",
     "run_bp",
     "run_bp_merged",
+    "run_bp_merged_avg",
     "warm_up",
 ]
 
@@ -415,7 +416,7 @@ def _row_inputs(
 
 
 @njit(cache=True)
-def run_bp_merged(
+def run_bp_merged_avg(
     var_ptr: np.ndarray,  # int32 [V + 1]: Tanner edges of variable v are var_ptr[v]:var_ptr[v+1]
     prior_llr: np.ndarray,  # float64 [V]
     syndrome: np.ndarray,  # uint8 [D]
@@ -442,9 +443,14 @@ def run_bp_merged(
     alpha: float,
     damping: float,
     stop_on_converge: bool,
+    average_from: int,  # > 0: also average the marginals of iterations >= average_from (1-based)
+    average: np.ndarray,  # float64 [V]: the averaged marginals (output, if average_from > 0)
 ) -> int:
-    """Merged-layout (memory) BP in place; returns the first iteration whose hard decision
-    satisfies every check, or -1. ``msg`` and ``row_out`` carry over between calls."""
+    """``run_bp_merged`` that can also average the marginals over the late iterations:
+    ``average_from = k > 0``: ``average`` is the mean of the marginals of iterations k, k + 1,
+    ... (1-based) up to the last one run, or the marginals of the last iteration when fewer than
+    k iterations ran or the run stopped early on a converged iteration (whose marginals then
+    satisfy every check)."""
     num_var = marg.shape[0]
     nrows = row_var.shape[0]
     max_deg = 0
@@ -456,6 +462,9 @@ def run_bp_merged(
     row_in = np.empty(nrows, np.float64)
     old_out = np.empty(nrows, np.float64)
     converged_at = -1
+    n_avg = 0
+    if average_from > 0:
+        average[:] = 0.0
     for it in range(max_iter):
         for v in range(num_var):
             acc = 0.0
@@ -484,6 +493,10 @@ def run_bp_merged(
             marg[v] = (1.0 - gamma[v]) * intrinsic[v] + gamma[v] * memory[v] + acc
             memory[v] = marg[v]
             hard[v] = 1 if marg[v] < 0 else 0
+        if average_from > 0 and it + 1 >= average_from:
+            for v in range(num_var):
+                average[v] += marg[v]
+            n_avg += 1
         ok = True
         for c in range(chk_ptr.shape[0] - 1):
             parity = 0
@@ -496,7 +509,14 @@ def run_bp_merged(
             if converged_at < 0:
                 converged_at = it
             if stop_on_converge:
+                n_avg = 0  # stopped on a converged iteration: keep its marginals
                 break
+    if average_from > 0:
+        if n_avg == 0:
+            average[:] = marg
+        else:
+            for v in range(num_var):
+                average[v] /= n_avg
     # class posteriors consistent with the final messages
     for v in range(num_var):
         acc = 0.0
@@ -508,6 +528,70 @@ def run_bp_merged(
         fac_row_ptr, fac_cls_ptr, member, mem_ptr, slot_lp, row_in, old_out, cls_post
     )
     return converged_at
+
+
+@njit(cache=True)
+def run_bp_merged(
+    var_ptr: np.ndarray,
+    prior_llr: np.ndarray,
+    syndrome: np.ndarray,
+    chk_ptr: np.ndarray,
+    chk_edge: np.ndarray,
+    edge_var: np.ndarray,
+    fac_row_ptr: np.ndarray,
+    row_var: np.ndarray,
+    fac_cls_ptr: np.ndarray,
+    member: np.ndarray,
+    mem_ptr: np.ndarray,
+    slot_lp: np.ndarray,
+    att_ptr: np.ndarray,
+    att_row: np.ndarray,
+    msg: np.ndarray,
+    marg: np.ndarray,
+    row_out: np.ndarray,
+    cls_post: np.ndarray,
+    hard: np.ndarray,
+    gamma: np.ndarray,
+    memory: np.ndarray,
+    max_iter: int,
+    min_sum: bool,
+    alpha: float,
+    damping: float,
+    stop_on_converge: bool,
+) -> int:
+    """Merged-layout (memory) BP in place; returns the first iteration whose hard decision
+    satisfies every check, or -1. ``msg`` and ``row_out`` carry over between calls (arguments as
+    ``run_bp_merged_avg``, without the average)."""
+    return run_bp_merged_avg(
+        var_ptr,
+        prior_llr,
+        syndrome,
+        chk_ptr,
+        chk_edge,
+        edge_var,
+        fac_row_ptr,
+        row_var,
+        fac_cls_ptr,
+        member,
+        mem_ptr,
+        slot_lp,
+        att_ptr,
+        att_row,
+        msg,
+        marg,
+        row_out,
+        cls_post,
+        hard,
+        gamma,
+        memory,
+        max_iter,
+        min_sum,
+        alpha,
+        damping,
+        stop_on_converge,
+        0,
+        np.empty(0, np.float64),
+    )
 
 
 # ------------------------------------------------------------------------------------------------
@@ -829,6 +913,36 @@ def warm_up() -> None:
             1.0,
             0.0,
             True,
+        )
+        run_bp_merged_avg(
+            var_ptr,
+            prior,
+            syndrome,
+            chk_ptr,
+            chk_edge,
+            edge_var,
+            fac_row_ptr,
+            row_var,
+            fac_cls_ptr,
+            member,
+            mem_ptr,
+            slot_lp,
+            att_ptr,
+            att_row,
+            np.zeros(4, f64),
+            np.zeros(3, f64),
+            np.zeros(len(row_var), f64),
+            np.zeros(len(slot_lp), f64),
+            np.zeros(3, u8),
+            np.zeros(3, f64),
+            prior.copy(),
+            3,
+            min_sum,
+            1.0,
+            0.0,
+            True,
+            2,
+            np.zeros(3, f64),
         )
     graph = build_shot_graph(
         meas,

@@ -225,6 +225,7 @@ class NaiveMatchingConfig(DecoderBase):
 _BELIEF_OPTIONS = frozenset(
     {
         "iterations",
+        "average_from",
         "exactly_one",
         "null_class",
         "edge_weight",
@@ -235,6 +236,11 @@ _BELIEF_OPTIONS = frozenset(
         "min_sum_alpha",
     }
 )
+# Options of the fast merged kernel (belief_matching / z_belief_matching only; ``average_from``
+# is in _BELIEF_OPTIONS: both kernels support it).
+_FAST_OPTIONS = frozenset({"kernel", "schedule", "factor_rule", "min_sum_offset", "check_damping"})
+# belief_matching only: the readout after BP (rematch over the other basis, gated Envelope-MLE)
+_READOUT_OPTIONS = frozenset({"x_rematch", "gate_gap", "gate_prune", "gate_time_limit"})
 _RELAY_OPTIONS = frozenset(
     {
         "relay_legs",
@@ -249,9 +255,9 @@ _RELAY_OPTIONS = frozenset(
 _ICM_OPTIONS = frozenset({"null_class", "icm_objective", "icm_sweeps"})
 ENVELOPE_BP_OPTIONS: Mapping[EnvelopeBPMode, frozenset[str]] = MappingProxyType(
     {
-        EnvelopeBPMode.BELIEF_MATCHING: _BELIEF_OPTIONS,
-        EnvelopeBPMode.Z_BELIEF_MATCHING: _BELIEF_OPTIONS,
-        EnvelopeBPMode.RELAY: (_BELIEF_OPTIONS - {"exactly_one"}) | _RELAY_OPTIONS,
+        EnvelopeBPMode.BELIEF_MATCHING: _BELIEF_OPTIONS | _FAST_OPTIONS | _READOUT_OPTIONS,
+        EnvelopeBPMode.Z_BELIEF_MATCHING: _BELIEF_OPTIONS | _FAST_OPTIONS,
+        EnvelopeBPMode.RELAY: (_BELIEF_OPTIONS - {"exactly_one", "average_from"}) | _RELAY_OPTIONS,
         EnvelopeBPMode.ICM: _ICM_OPTIONS | {"iterations", "min_sum", "min_sum_alpha"},
         EnvelopeBPMode.PRIOR_ICM: _ICM_OPTIONS,
         EnvelopeBPMode.PRIOR_MARGINAL: frozenset({"null_class", "edge_weight"}),
@@ -259,6 +265,16 @@ ENVELOPE_BP_OPTIONS: Mapping[EnvelopeBPMode, frozenset[str]] = MappingProxyType(
     }
 )
 _ENVELOPE_BP_COMMON = ("matching_detectors", "envelope", "mode")
+# Options added after configs were generated: left out of the normalized table at their default,
+# so existing configs (and their hashes) stay as they are.
+_ENVELOPE_BP_OMIT_AT_DEFAULT = (
+    "average_from",
+    "gate_gap",
+    "gate_prune",
+    "gate_time_limit",
+    "x_rematch",
+    *sorted(_FAST_OPTIONS),
+)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -267,7 +283,15 @@ class EnvelopeBPConfig(DecoderBase):
     matching on the ``matching_detectors`` with the posterior weights (BeliefMatching).
 
     Options that ``mode`` does not use (``ENVELOPE_BP_OPTIONS``) must keep their defaults and are
-    left out of the normalized table.
+    left out of the normalized table, and so are the options added later (``average_from``, the
+    readout options ``x_rematch`` / ``gate_*`` and the fast-kernel options ``_FAST_OPTIONS``) at
+    their defaults (``_ENVELOPE_BP_OMIT_AT_DEFAULT``: older configs keep their hashes).
+
+    BP variants (``kernel = "fast"``): the check rule is ``min_sum`` (normalized / offset min-sum,
+    else sum-product), the exclusivity factor ``factor_rule``. *sum-product* = sum-product checks
+    and factors (the default), *min-sum* = min-sum checks and sum-product factors, *max-sum* =
+    min-sum checks and max-product factors, *sum-max* = sum-product checks and max-product
+    factors; ``schedule``, ``average_from`` and the dampings apply to every variant.
     """
 
     type: DecoderType = DecoderType.ENVELOPE_BP
@@ -275,6 +299,7 @@ class EnvelopeBPConfig(DecoderBase):
     envelope: Envelope = Envelope.PAULI
     mode: EnvelopeBPMode = EnvelopeBPMode.BELIEF_MATCHING
     iterations: int = 10  # BP iterations (flooding schedule; stops early once converged)
+    average_from: int = 0  # > 0: match on the mean marginals of iterations >= this (1-based)
     exactly_one: bool = True  # False: every row an independent prior (OR relaxation)
     null_class: bool = True  # a heralded measurement may be a false herald (herald_flip)
     edge_weight: Literal["neg_log", "llr"] = "neg_log"  # matching weight of a posterior q
@@ -283,6 +308,15 @@ class EnvelopeBPConfig(DecoderBase):
     unflagged_factors: bool = False  # an exactly-one-or-none factor per unheralded measurement
     min_sum: bool = False  # normalized min-sum check updates instead of sum-product
     min_sum_alpha: float = 1.0  # min-sum normalization
+    gate_gap: float = 0.0  # > 0: Envelope-MLE (HiGHS) on shots whose complementary gap is below
+    gate_prune: float = 1e-4  # gate: keep the Pauli columns with BP posterior >= this
+    gate_time_limit: float = 60.0  # gate: HiGHS time limit per MILP solve [s]
+    x_rematch: bool = False  # match the other basis first, reweight the Z parts it used, rematch
+    kernel: Literal["reference", "fast"] = "reference"  # BP implementation (envelope_bp.fastbp)
+    schedule: Literal["flooding", "layered"] = "flooding"  # fast: layered = serial over checks
+    factor_rule: Literal["sum_product", "max_product"] = "sum_product"  # fast: exclusivity factor
+    min_sum_offset: float = 0.0  # fast min-sum: alpha * max(min |x| - offset, 0)
+    check_damping: float = 0.0  # fast: check-to-variable messages (1 - d) new + d old
     relay_legs: int = 16  # relay: memory-BP legs after the first
     relay_iterations: int = 30  # relay: iterations per leg
     gamma0: float = 0.0  # relay: memory strength of the first leg
@@ -322,10 +356,17 @@ class EnvelopeBPConfig(DecoderBase):
             _fail(f"expected an Envelope, got {self.envelope!r}", "envelope")
         if not isinstance(self.mode, EnvelopeBPMode):
             _fail(f"expected an EnvelopeBPMode, got {self.mode!r}", "mode")
-        for name in ("exactly_one", "null_class", "unflagged_prior", "unflagged_factors"):
+        for name in (
+            "exactly_one",
+            "null_class",
+            "unflagged_prior",
+            "unflagged_factors",
+            "x_rematch",
+        ):
             _bool_field(self, name)
         _bool_field(self, "min_sum")
         _int_field(self, "iterations", 1)
+        _int_field(self, "average_from", 0, self.iterations)
         _int_field(self, "relay_legs", 0)
         _int_field(self, "relay_iterations", 1)
         _int_field(self, "relay_stop_converged", 0)
@@ -333,6 +374,11 @@ class EnvelopeBPConfig(DecoderBase):
         _int_field(self, "icm_sweeps", 1)
         _choice_field(self, "edge_weight", ("neg_log", "llr"))
         _choice_field(self, "icm_objective", ("pattern", "class"))
+        _choice_field(self, "kernel", ("reference", "fast"))
+        _choice_field(self, "schedule", ("flooding", "layered"))
+        _choice_field(self, "factor_rule", ("sum_product", "max_product"))
+        _float_field(self, "min_sum_offset", lambda v: 0 <= v <= 30, "0 <= min_sum_offset <= 30")
+        _float_field(self, "check_damping", lambda v: 0 <= v < 1, "0 <= check_damping < 1")
         _float_field(self, "damping", lambda v: 0 <= v < 1, "0 <= damping < 1")
         _float_field(self, "min_sum_alpha", lambda v: 0 < v <= 1, "0 < min_sum_alpha <= 1")
         for name in ("gamma0", "gamma_min", "gamma_max"):
@@ -346,14 +392,34 @@ class EnvelopeBPConfig(DecoderBase):
             _fail(
                 "needs exactly_one = true (the OR relaxation has no factors)", "unflagged_factors"
             )
-        if not self.min_sum and self.min_sum_alpha != field_default(
-            EnvelopeBPConfig, "min_sum_alpha"
-        ):
-            _fail("only used with min_sum = true", "min_sum_alpha")
+        for name in ("min_sum_alpha", "min_sum_offset"):
+            if not self.min_sum and getattr(self, name) != field_default(EnvelopeBPConfig, name):
+                _fail("only used with min_sum = true", name)
+        if self.kernel != "fast":
+            for name in sorted(_FAST_OPTIONS - {"kernel"}):
+                if getattr(self, name) != field_default(EnvelopeBPConfig, name):
+                    _fail('needs kernel = "fast"', name)
+        _float_field(self, "gate_gap", lambda v: v >= 0, "gate_gap >= 0")
+        _float_field(self, "gate_prune", lambda v: 0 <= v < 0.5, "0 <= gate_prune < 0.5")
+        _float_field(self, "gate_time_limit", lambda v: v > 0, "gate_time_limit > 0")
+        if self.gate_gap == 0:
+            for name in ("gate_prune", "gate_time_limit"):
+                if getattr(self, name) != field_default(EnvelopeBPConfig, name):
+                    _fail("only used with gate_gap > 0", name)
+        elif self.edge_weight != "neg_log":
+            _fail("the gate needs edge_weight = 'neg_log' (non-negative weights)", "gate_gap")
+        if self.x_rematch and self.edge_weight != "neg_log":
+            _fail("the rematch reweights -ln q edges: needs edge_weight = 'neg_log'", "x_rematch")
 
     def to_dict(self) -> dict[str, Any]:
-        """Normalized table without the options that ``mode`` does not use."""
-        skip = self.inapplicable_keys(self.mode)
+        """Normalized table without the options that ``mode`` does not use (nor the newer
+        options at their defaults, ``_ENVELOPE_BP_OMIT_AT_DEFAULT``)."""
+        skip = set(self.inapplicable_keys(self.mode))
+        skip.update(
+            name
+            for name in _ENVELOPE_BP_OMIT_AT_DEFAULT
+            if getattr(self, name) == field_default(EnvelopeBPConfig, name)
+        )
         return {k: v for k, v in DecoderBase.to_dict(self).items() if k not in skip}
 
 

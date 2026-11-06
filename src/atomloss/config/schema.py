@@ -595,7 +595,7 @@ class Config:
         decoder: the observable is measured in its patch's basis, the detectors include ones of
         that basis, and Envelope-Matching sees detectors of a single basis (one matching graph).
         Envelope-BP matches on ``matching_detectors``: detectors of the observable's basis, among
-        those the decoder sees.
+        those the decoder sees, and a named observable's own tag among them.
         """
         from atomloss.config.decoders import EnvelopeBPConfig, EnvelopeMatchingConfig
 
@@ -641,6 +641,18 @@ class Config:
             _fail(reason, *path, "detectors")
         if basis is not None and matching_bases and basis not in matching_bases:
             reason = f"selects no {basis.name} detectors, the only ones that flag the observable"
+            _fail(reason, *path, "matching_detectors")
+        if (
+            isinstance(decoder, EnvelopeBPConfig)
+            and decoder.observable
+            and decoder.observable not in decoder.matching_detectors
+        ):
+            # e.g. observable 'Z_1' with the default ['Z_0']: decodes patch 1 on patch 0's graph
+            reason = (
+                f"the observable {decoder.observable!r} is predicted from the matching graph, "
+                f"but {list(decoder.matching_detectors)} does not select its detectors: set "
+                f"matching_detectors = [{decoder.observable!r}] (the default is ['Z_0'])"
+            )
             _fail(reason, *path, "matching_detectors")
 
     def _parse_tag(self, tag: str, *path: str) -> tuple[Basis, int]:

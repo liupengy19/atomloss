@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import copy
 import dataclasses
 import sys
@@ -17,7 +18,7 @@ import tomli_w
 
 import atomloss
 from atomloss.circuits import build_circuit
-from atomloss.cli import main, tune as cli_tune
+from atomloss.cli import build_parser, main, tune as cli_tune
 from atomloss.config import Config, config_hash, load_config, save_config
 from atomloss.config.decoders import EnvelopeMatchingConfig
 from atomloss.config.spec import SPEC_SCHEMA, expand, spec_from_dict
@@ -34,6 +35,7 @@ from atomloss.decoders.tune import (
     Objective,
     PointTuning,
     TuneResult,
+    ValuesPlan,
     dump_values,
     plan_values,
     tune,
@@ -148,6 +150,9 @@ def test_points_without_loss_are_not_searched() -> None:
     assert NO_LOSS_NOTE in printed and printed.endswith("[decoders.em] weights = {}")
     (searched,) = tune(cfg(), "em", points=cfg().points()[:1], shots=200, method=method).points
     assert searched.note == "" and len(searched.evaluations) > 1
+    gridded = NelderMead(maxfev=12, grid=((0.0, 0.3), (0.2, 0.4)))
+    (pt,) = tune(lossless, "em", points=lossless.points()[:1], shots=200, method=gridded).points
+    assert pt.note == NO_LOSS_NOTE and len(pt.evaluations) == 1  # no prescan either
 
 
 def test_cli_writes_no_weights_without_loss(
@@ -185,6 +190,53 @@ def test_tune_rejects_other_decoders() -> None:
         tune(cfg(), "nope", shots=10)
     with pytest.raises(ValueError, match="bounds"):
         NelderMead(bounds=(0.5, 0.1))
+
+
+def test_nelder_mead_start_step_bounds_and_grid() -> None:
+    default = NelderMead()
+    assert NelderMead.around(default.x0) == default  # the default simplex is a step of 0.1
+    assert NelderMead.around((0.1, 0.5), (0.1, 0.1), bounds=(0.0, 0.8), maxfev=100) == default
+    assert default.simplex_at(default.x0) == default.initial_simplex
+    assert default.grid_points == () and "grid" not in tune_settings(200, 7, default)["method"]
+    # Moved along with the start; an offset that would leave the bounds is mirrored.
+    np.testing.assert_allclose(default.simplex_at((0.3, 0.2)), [[0.3, 0.2], [0.4, 0.2], [0.3, 0.3]])
+    np.testing.assert_allclose(
+        default.simplex_at((0.75, 0.8)), [[0.75, 0.8], [0.65, 0.8], [0.75, 0.7]]
+    )
+    edge = NelderMead.around((0.75, 0.0), (0.1, 0.2), bounds=(0.0, 0.8))
+    np.testing.assert_allclose(edge.initial_simplex, [[0.75, 0.0], [0.65, 0.0], [0.75, 0.2]])
+    assert edge.simplex_at(edge.x0) == edge.initial_simplex
+    grid = NelderMead(grid=((0.0, 0.2), (0.1, 0.3, 0.5)))
+    assert grid.grid_points == tuple((t, s) for t in (0.0, 0.2) for s in (0.1, 0.3, 0.5))
+    assert tune_settings(200, 7, grid)["method"]["grid"] == [[0.0, 0.2], [0.1, 0.3, 0.5]]
+    for kw, match in [
+        ({"x0": (0.9, 0.5)}, "must lie within the bounds"),
+        ({"bounds": (0.0, 0.3)}, "must lie within the bounds"),
+        ({"grid": ((0.1,), ())}, "or neither"),
+        ({"grid": ((0.1,), (0.9,))}, "grid values must lie within the bounds"),
+    ]:
+        with pytest.raises(ValueError, match=match):
+            NelderMead(**kw)
+    with pytest.raises(ValueError, match="step must be positive"):
+        NelderMead.around((0.1, 0.5), (0.0, 0.1))
+
+
+def test_grid_prescan_starts_the_search_at_its_best_point() -> None:
+    method = NelderMead(maxfev=6, grid=((0.0, 0.4), (0.2, 0.6)))
+    result = tune(cfg(), "em", points=cfg().points()[:1], shots=300, workers=2, method=method)
+    (pt,) = result.points
+    evals = pt.evaluations
+    assert evals[0] == Evaluation(0.1, 0.5, pt.start_errors)  # the start comes first
+    assert [(e.w_time, e.w_space) for e in evals[1:5]] == list(method.grid_points)
+    first = min(evals[:5], key=lambda e: e.errors)
+    seen = {(e.w_time, e.w_space) for e in evals[:5]}
+    simplex = method.simplex_at((first.w_time, first.w_space))
+    new = [v for v in simplex if v not in seen]  # Nelder-Mead evaluates its simplex first
+    assert [(e.w_time, e.w_space) for e in evals[5 : 5 + len(new)]] == new
+    assert pt.errors <= first.errors and len(evals) <= 5 + method.maxfev
+    assert result.settings()["method"]["grid"] == [[0.0, 0.4], [0.2, 0.6]]
+    again = tune(cfg(), "em", points=cfg().points()[:1], shots=300, workers=1, method=method)
+    assert again.points[0].evaluations == evals  # same shots, same path
 
 
 def tuned(p_index: int, w: tuple[float, float] = (0.2, 0.4)) -> PointTuning:
@@ -519,6 +571,11 @@ def test_cli(
         (["--values-dir", "v", "--table", "t", "--table-keys", ","], "distinct tag names"),
         (["--collect-only"], "--collect-only needs --table"),
         (["--workers", "-1"], "workers must be >= 1"),
+        (["--bounds", "0.5", "0.1"], "bounds must satisfy 0 <= lo < hi"),
+        (["--bounds", "0", "0.3"], "the start (0.1, 0.5) must lie within the bounds"),
+        (["--start", "0.9", "0.5"], "the start (0.9, 0.5) must lie within the bounds"),
+        (["--grid-time", "0,0.9"], "grid values must lie within the bounds"),
+        (["--step", "0", "0.1"], "the simplex step must be positive"),
         (["--values-dir", "v", "--table", "t", "--table-keys", "variant"], "no tag 'variant'"),
         (["--values-dir", "v", "--configs-root", "elsewhere", "--dry-run"], ""),
     ],
@@ -642,3 +699,63 @@ def test_cli_defaults_match_the_library() -> None:
     assert cli_tune.DEFAULT_SHOTS == tuning.DEFAULT_SHOTS
     assert cli_tune.MAX_WORKERS == tuning.MAX_WORKERS
     assert NelderMead().maxfev == cli_tune.DEFAULT_MAXFEV
+    assert NelderMead().x0 == cli_tune.DEFAULT_START
+    assert NelderMead().bounds == cli_tune.DEFAULT_BOUNDS
+    assert tuning.DEFAULT_STEP == cli_tune.DEFAULT_STEP
+
+
+def cli_args(*extra: str) -> argparse.Namespace:
+    return build_parser().parse_args(["tune", "c.toml", "--decoder", "em", *extra])
+
+
+def test_cli_optimiser_options() -> None:
+    assert cli_tune._method(cli_args()) == NelderMead()  # the defaults: the library's search
+    spelled = cli_args("--start", "0.1", "0.5", "--step", "0.1", "0.1", "--bounds", "0", "0.8")
+    assert cli_tune._method(spelled) == NelderMead()
+    assert tune_settings(1, 2, cli_tune._method(spelled)) == tune_settings(1, 2, NelderMead())
+    full = cli_args(
+        *("--start", "0.05", "0.2", "--step", "0.02", "0.05", "--bounds", "0", "1"),
+        *("--maxfev", "7", "--grid-time", "0,0.1", "--grid-space", "0.1, 0.2,0.3"),
+    )
+    assert cli_tune._method(full) == NelderMead.around(
+        (0.05, 0.2), (0.02, 0.05), bounds=(0.0, 1.0), maxfev=7, grid=((0.0, 0.1), (0.1, 0.2, 0.3))
+    )
+    # One axis alone: a line through the start.
+    assert cli_tune._method(cli_args("--grid-space", "0.1,0.2")).grid == ((0.1,), (0.1, 0.2))
+    line = cli_args("--start", "0.05", "0.3", "--grid-time", "0,0.2")
+    assert cli_tune._method(line).grid == ((0.0, 0.2), (0.3,))
+    with pytest.raises(SystemExit):
+        cli_args("--grid-time", "0,x")
+    # The --values-dir processes run the same search.
+    job = cli_tune._Job(Path("c.toml"), cfg(), cfg().points(), Path("v.toml"), ValuesPlan("new"))
+    third = cli_args("--grid-time", str(1 / 3), "--start", "0.1", "0")  # repr round trip
+    for args in (cli_args(), full, line, third):
+        command = cli_tune._command(job, args, "2")
+        assert command[:4] == [sys.executable, "-m", "atomloss", "tune"]
+        assert cli_tune._method(build_parser().parse_args(command[3:])) == cli_tune._method(args)
+    assert "--start" not in cli_tune._command(job, cli_args(), "2")
+
+
+def test_cli_grid_prescan(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("ATOMLOSS_CACHE_DIR", str(tmp_path / "cache"))
+    path, out = tmp_path / "tiny.toml", tmp_path / "values.toml"
+    save_config(cfg(), path)
+    argv = ["tune", str(path), "--decoder", "em", "--shots", "200", "--maxfev", "3", "--workers"]
+    argv += ["1", "--points", "p=1", "--values-out", str(out)]
+    grid = ["--grid-time", "0,0.3", "--grid-space", "0.2", "--start", "0.05", "0.4"]
+    assert main([*argv, *grid]) == 0
+    doc = tomllib.loads(out.read_text())
+    method = doc["settings"]["method"]
+    assert method["grid"] == [[0.0, 0.3], [0.2]] and method["x0"] == [0.05, 0.4]
+    assert method["initial_simplex"] == [[0.05, 0.4], [0.15000000000000002, 0.4], [0.05, 0.5]]
+    (pt,) = doc["points"]
+    assert [t[:2] for t in pt["trace"][:3]] == [[0.05, 0.4], [0.0, 0.2], [0.3, 0.2]]
+    assert pt["errors"] <= min(t[2] for t in pt["trace"][:3])
+    capsys.readouterr()
+    assert main([*argv, *grid]) == 0  # same settings: complete
+    assert "complete; nothing to tune" in capsys.readouterr().out
+    assert main([*argv, *grid[4:]]) == 0  # without the grid: other settings
+    assert "of other settings" in capsys.readouterr().err
+    assert "grid" not in tomllib.loads(out.read_text())["settings"]["method"]
