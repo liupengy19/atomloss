@@ -45,10 +45,12 @@ if TYPE_CHECKING:
     from atomloss.loss.batch import ShotBatch
 
 __all__ = [
+    "ColumnFallback",
     "NaiveFallback",
     "NaiveMatchingSession",
     "PreparedNaiveMatching",
     "decode_or_zero",
+    "observable_fallback",
     "prepare",
 ]
 
@@ -143,6 +145,49 @@ class NaiveFallback:
         if pred.ndim != 2 or pred.shape[1] <= self.obs_index:
             return np.zeros(len(det), dtype=np.bool_), unmatched
         return pred[:, self.obs_index].astype(np.bool_), unmatched
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class ColumnFallback:
+    """``NaiveFallback`` of a sub-problem, fed with its ``columns`` of a larger problem's
+    detection events (picklable)."""
+
+    fallback: NaiveFallback
+    columns: np.ndarray  # int64 [Dm]: the sub-problem's detectors among the problem's
+
+    @property
+    def unmatched(self) -> int:
+        return self.fallback.unmatched
+
+    def predict(self, det: np.ndarray) -> np.ndarray:
+        """bool [S] predicted flips of the observable from bool [S, D] detection events."""
+        det = np.asarray(det)
+        if det.ndim != 2:
+            raise ValueError(f"expected detection events of shape [S, D], got {det.shape}")
+        return self.fallback.predict(det[:, self.columns])
+
+
+def observable_fallback(problem: LossProblem) -> NaiveFallback | ColumnFallback:
+    """The naive-matching fallback of a MILP decoder on ``problem``.
+
+    The circuit's only observable (``observable = ""``, e.g. memory): ``NaiveFallback`` of the
+    problem itself. A named observable (e.g. ``"Z_1"`` of the transversal CNOT, where stim cannot
+    decompose the DEM of all detectors into graph-like errors): naive matching on the sub-problem
+    of the observable's detectors, ``matching_problem(problem, [observable])`` (the Envelope-BP
+    fallback with ``matching_detectors = [observable]``, and the ``naive_matching`` decoder with
+    ``detectors = [observable]``), fed with only those columns.
+    """
+    if not problem.observable:
+        return NaiveFallback.from_problem(problem)
+    from atomloss.decoders.envelope_bp.build import matching_columns, matching_problem
+
+    mproblem = matching_problem(problem, (problem.observable,))
+    if not mproblem.num_detectors:
+        raise ValueError(f"no detector is tagged {problem.observable!r} (the observable's tag)")
+    fallback = NaiveFallback.from_problem(mproblem)
+    if mproblem is problem:
+        return fallback
+    return ColumnFallback(fallback, matching_columns(problem, mproblem))
 
 
 @dataclass(frozen=True, slots=True, eq=False)
