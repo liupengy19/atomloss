@@ -168,11 +168,19 @@ class AverageMLEConfig(DecoderBase, MilpParams):
     type: DecoderType = DecoderType.AVERAGE_MLE
 
 
+# Envelope-Matching options added after configs were generated: left out of the normalized table
+# at their default, so existing configs (and their hashes) stay as they are.
+_ENVELOPE_MATCHING_OMIT_AT_DEFAULT = ("zero_own_flip",)
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class EnvelopeMatchingConfig(DecoderBase):
     """Envelope-Matching: matching with envelope edges reweighted per d.
 
-    TOML writes ``weights`` as ``{ d5 = [w_time, w_space], ... }``.
+    TOML writes ``weights`` as ``{ d5 = [w_time, w_space], ... }``. ``zero_own_flip`` (the
+    published rule's third class) gives weight 0 to each heralded measurement's own
+    measurement-flip edge; it is left out of the normalized table at ``False``
+    (``_ENVELOPE_MATCHING_OMIT_AT_DEFAULT``: older configs keep their hashes).
     """
 
     type: DecoderType = DecoderType.ENVELOPE_MATCHING
@@ -181,6 +189,7 @@ class EnvelopeMatchingConfig(DecoderBase):
     weights: Mapping[int, tuple[float, float]] = field(
         default_factory=FrozenMap, metadata={"key_prefix": "d"}
     )
+    zero_own_flip: bool = False  # weight 0 on the measurement's own flip edge (published rule)
 
     def weights_for(self, d: int) -> tuple[float, float]:
         """(w_time, w_space) at distance ``d``."""
@@ -205,6 +214,17 @@ class EnvelopeMatchingConfig(DecoderBase):
                 _fail(reason, "weights", f"d{d}")
             weights[d] = (w[0], w[1])
         object.__setattr__(self, "weights", FrozenMap(sorted(weights.items())))
+        _bool_field(self, "zero_own_flip")
+
+    def to_dict(self) -> dict[str, Any]:
+        """Normalized table without the newer options at their defaults
+        (``_ENVELOPE_MATCHING_OMIT_AT_DEFAULT``)."""
+        skip = {
+            name
+            for name in _ENVELOPE_MATCHING_OMIT_AT_DEFAULT
+            if getattr(self, name) == field_default(EnvelopeMatchingConfig, name)
+        }
+        return {k: v for k, v in DecoderBase.to_dict(self).items() if k not in skip}
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -241,6 +261,8 @@ _BELIEF_OPTIONS = frozenset(
 _FAST_OPTIONS = frozenset({"kernel", "schedule", "factor_rule", "min_sum_offset", "check_damping"})
 # belief_matching only: the readout after BP (rematch over the other basis, gated Envelope-MLE)
 _READOUT_OPTIONS = frozenset({"x_rematch", "gate_gap", "gate_prune", "gate_time_limit"})
+# belief_matching / z_belief_matching: how parallel posteriors of one matching edge combine
+_MERGE_OPTIONS = frozenset({"parallel_merge"})
 _RELAY_OPTIONS = frozenset(
     {
         "relay_legs",
@@ -255,8 +277,10 @@ _RELAY_OPTIONS = frozenset(
 _ICM_OPTIONS = frozenset({"null_class", "icm_objective", "icm_sweeps"})
 ENVELOPE_BP_OPTIONS: Mapping[EnvelopeBPMode, frozenset[str]] = MappingProxyType(
     {
-        EnvelopeBPMode.BELIEF_MATCHING: _BELIEF_OPTIONS | _FAST_OPTIONS | _READOUT_OPTIONS,
-        EnvelopeBPMode.Z_BELIEF_MATCHING: _BELIEF_OPTIONS | _FAST_OPTIONS,
+        EnvelopeBPMode.BELIEF_MATCHING: (
+            _BELIEF_OPTIONS | _FAST_OPTIONS | _READOUT_OPTIONS | _MERGE_OPTIONS
+        ),
+        EnvelopeBPMode.Z_BELIEF_MATCHING: _BELIEF_OPTIONS | _FAST_OPTIONS | _MERGE_OPTIONS,
         EnvelopeBPMode.RELAY: (_BELIEF_OPTIONS - {"exactly_one", "average_from"}) | _RELAY_OPTIONS,
         EnvelopeBPMode.ICM: _ICM_OPTIONS | {"iterations", "min_sum", "min_sum_alpha"},
         EnvelopeBPMode.PRIOR_ICM: _ICM_OPTIONS,
@@ -274,6 +298,7 @@ _ENVELOPE_BP_OMIT_AT_DEFAULT = (
     "gate_time_limit",
     "x_rematch",
     *sorted(_FAST_OPTIONS),
+    "parallel_merge",
 )
 
 
@@ -285,7 +310,8 @@ class EnvelopeBPConfig(DecoderBase):
     Options that ``mode`` does not use (``ENVELOPE_BP_OPTIONS``) must keep their defaults and are
     left out of the normalized table, and so are the options added later (``average_from``, the
     readout options ``x_rematch`` / ``gate_*`` and the fast-kernel options ``_FAST_OPTIONS``) at
-    their defaults (``_ENVELOPE_BP_OMIT_AT_DEFAULT``: older configs keep their hashes).
+    their defaults (``_ENVELOPE_BP_OMIT_AT_DEFAULT``: older configs keep their hashes), and
+    ``parallel_merge`` (the readout's rule for parallel posteriors) at ``"xor"``.
 
     BP variants (``kernel = "fast"``): the check rule is ``min_sum`` (normalized / offset min-sum,
     else sum-product), the exclusivity factor ``factor_rule``. *sum-product* = sum-product checks
@@ -317,6 +343,7 @@ class EnvelopeBPConfig(DecoderBase):
     factor_rule: Literal["sum_product", "max_product"] = "sum_product"  # fast: exclusivity factor
     min_sum_offset: float = 0.0  # fast min-sum: alpha * max(min |x| - offset, 0)
     check_damping: float = 0.0  # fast: check-to-variable messages (1 - d) new + d old
+    parallel_merge: Literal["xor", "sum"] = "xor"  # posteriors of one matching edge: XOR or sum
     relay_legs: int = 16  # relay: memory-BP legs after the first
     relay_iterations: int = 30  # relay: iterations per leg
     gamma0: float = 0.0  # relay: memory strength of the first leg
@@ -377,6 +404,7 @@ class EnvelopeBPConfig(DecoderBase):
         _choice_field(self, "kernel", ("reference", "fast"))
         _choice_field(self, "schedule", ("flooding", "layered"))
         _choice_field(self, "factor_rule", ("sum_product", "max_product"))
+        _choice_field(self, "parallel_merge", ("xor", "sum"))
         _float_field(self, "min_sum_offset", lambda v: 0 <= v <= 30, "0 <= min_sum_offset <= 30")
         _float_field(self, "check_damping", lambda v: 0 <= v < 1, "0 <= check_damping < 1")
         _float_field(self, "damping", lambda v: 0 <= v < 1, "0 <= damping < 1")
@@ -410,6 +438,11 @@ class EnvelopeBPConfig(DecoderBase):
             _fail("the gate needs edge_weight = 'neg_log' (non-negative weights)", "gate_gap")
         if self.x_rematch and self.edge_weight != "neg_log":
             _fail("the rematch reweights -ln q edges: needs edge_weight = 'neg_log'", "x_rematch")
+        if self.parallel_merge != "xor" and (self.x_rematch or self.gate_gap > 0):
+            _fail(
+                'x_rematch and gate_gap use the XOR merge only (parallel_merge = "xor")',
+                "parallel_merge",
+            )
 
     def to_dict(self) -> dict[str, Any]:
         """Normalized table without the options that ``mode`` does not use (nor the newer

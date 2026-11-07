@@ -21,8 +21,9 @@ off posterior marginals.
    (``bp``: exact messages; ``merged``: one variable per mechanism, the rows attached to it and
    resolved with the box-plus, which avoids a 4-cycle per row);
 2. the posterior ``q`` of every variable is projected onto the graph of the
-   ``matching_detectors`` (parallel contributions combined with the independent rule), edge
-   weight ``-ln q`` (``edge_weight = "neg_log"``) or ``ln((1 - q) / q)`` (``"llr"``);
+   ``matching_detectors`` (parallel contributions combined with the independent rule, or added
+   as in the original BeliefMatching with ``parallel_merge = "sum"``), edge weight ``-ln q``
+   (``edge_weight = "neg_log"``) or ``ln((1 - q) / q)`` (``"llr"``);
 3. PyMatching decodes the matching detectors' syndrome (``xz.Projection``), on one graph per
    session whose weights are set in place where PyMatching can (``matcher``).
 
@@ -173,7 +174,7 @@ class EnvelopeBPSession:
             )
         self.matcher: PairMatcher | None = None  # the projection's graph (weights set per shot)
         if prepared.projection is not None:
-            self.matcher = prepared.projection.matcher(cfg.edge_weight)
+            self.matcher = prepared.projection.matcher(cfg.edge_weight, merge=cfg.parallel_merge)
         self.fast: fastbp.FastBP | None = None
         if cfg.kernel == "fast" and self.mode in _MERGED and prepared.graph is not None:
             self.fast = fastbp.FastBP(

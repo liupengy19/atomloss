@@ -3,12 +3,14 @@ the matching detectors only (graph-like instance).
 
 **Matching graphs from probabilities** (``PairTable``). Edge contributions are keyed by
 (detector pair, observable). Per shot every contribution has a flip probability ``q``; equal keys
-combine with the independent rule (``1 - 2q = prod (1 - 2 q_i)``), a pair with both observables
-keeps the smaller weight (observable 0 on ties), and the weight of the kept key is ``-ln q``
-(``edge_weight = "neg_log"``, the BeliefMatching rule) or ``ln((1 - q) / q)`` (``"llr"``), in one
-numba pass (``matcher.pair_weights``). The graph is built with ``Matching.from_check_matrix``
-(virtual boundary node); pairs without any contribution are left out. The belief-matching
-sessions instead keep one graph and set its weights in place (``matcher.PairMatcher``).
+combine with the independent rule (``1 - 2q = prod (1 - 2 q_i)``; ``merge = "sum"``: the original
+BeliefMatching rule ``q = sum q_i``, the Envelope-BP option ``parallel_merge``), a pair with both
+observables keeps the smaller weight (observable 0 on ties), and the weight of the kept key is
+``-ln q`` (``edge_weight = "neg_log"``, the BeliefMatching rule) or ``ln((1 - q) / q)``
+(``"llr"``), in one numba pass (``matcher.pair_weights``). The graph is built with
+``Matching.from_check_matrix`` (virtual boundary node); pairs without any contribution are left
+out. The belief-matching sessions instead keep one graph and set its weights in place
+(``matcher.PairMatcher``).
 
 **Class-conditioned matching** (``ZGraphSession.score``). Given one class per heralded
 measurement the model is graph-like: the rows of the chosen classes are fair coins (weight 0) and
@@ -54,7 +56,13 @@ import scipy.sparse as sp
 
 from atomloss.decoders.envelope_bp.bp import build_shot_graph, run_bp
 from atomloss.decoders.envelope_bp.instance import EnvelopeInstance, csr_lists
-from atomloss.decoders.envelope_bp.matcher import Q_CLIP, decode_one, pair_weights
+from atomloss.decoders.envelope_bp.matcher import (
+    Q_CLIP,
+    ParallelMerge,
+    check_merge,
+    decode_one,
+    pair_weights,
+)
 
 __all__ = [
     "Q_CLIP",
@@ -130,11 +138,15 @@ class PairTable:
         return int(self.H.shape[1])
 
     def weights(
-        self, keys: np.ndarray, q: np.ndarray, edge_weight: EdgeWeight
+        self,
+        keys: np.ndarray,
+        q: np.ndarray,
+        edge_weight: EdgeWeight,
+        merge: ParallelMerge = "xor",
     ) -> tuple[np.ndarray, np.ndarray]:
         """(float64 [Q] pair weights, inf for pairs without a contribution; bool [Q] observable
         of the kept key) of contributions ``keys`` with flip probabilities ``q`` (the numba kernel
-        ``matcher.pair_weights``)."""
+        ``matcher.pair_weights``; ``merge`` combines the contributions of a key)."""
         k = self.num_keys
         w = np.empty(self.num_pairs, dtype=np.float64)
         obs = np.empty(self.num_pairs, dtype=np.uint64)
@@ -151,6 +163,7 @@ class PairTable:
             np.empty(k, dtype=np.float64),
             np.empty(k, dtype=np.int64),
             np.empty(k, dtype=np.int64),
+            check_merge(merge) == "sum",
         )
         return w, obs.astype(np.bool_)
 
@@ -165,10 +178,14 @@ class PairTable:
         )
 
     def matching(
-        self, keys: np.ndarray, q: np.ndarray, edge_weight: EdgeWeight
+        self,
+        keys: np.ndarray,
+        q: np.ndarray,
+        edge_weight: EdgeWeight,
+        merge: ParallelMerge = "xor",
     ) -> pymatching.Matching:
         """The matching graph of contributions ``keys`` with probabilities ``q``."""
-        return self.graph(*self.weights(keys, q, edge_weight))
+        return self.graph(*self.weights(keys, q, edge_weight, merge))
 
 
 def _endpoints(ptr: np.ndarray, det: np.ndarray) -> tuple[np.ndarray, np.ndarray]:

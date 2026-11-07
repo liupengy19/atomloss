@@ -8,6 +8,9 @@ matching graph per session whose weights are rewritten in place.
 ``log(|1 - 2q| + 1e-300)`` and the count of negative factors per key, then ``exp``), so the weights
 are bit-identical to it. ``from_marg`` reads posterior LLRs of the variables of the contributions
 (``q = 1 / (1 + exp(clip(marg, -50, 50)))``, ``xz.posterior``) instead of flip probabilities.
+With ``sum_merge`` (``parallel_merge = "sum"``, the original BeliefMatching rule) the
+contributions of a key are added instead, ``q = sum_i q_i`` (each ``q_i`` clipped as above, the
+sum clipped to ``[Q_CLIP, 1 - Q_CLIP]``).
 
 **In-place matching** (``PairMatcher``). PyMatching rebuilds its internal matching graph
 (``UserGraph::to_mwpm``) at the first decode of a new graph and after any edit, which at d = 9
@@ -26,7 +29,7 @@ from __future__ import annotations
 
 import logging
 import os
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 import pymatching
@@ -38,10 +41,15 @@ from atomloss.decoders.naive_matching import decode_or_zero
 if TYPE_CHECKING:
     from atomloss.decoders.envelope_bp.zgraph import EdgeWeight, PairTable
 
+ParallelMerge = Literal["xor", "sum"]
+
 __all__ = [
     "IN_PLACE_ENV",
+    "PARALLEL_MERGES",
     "Q_CLIP",
     "PairMatcher",
+    "ParallelMerge",
+    "check_merge",
     "decode_one",
     "in_place_available",
     "pair_weights",
@@ -52,6 +60,14 @@ log = logging.getLogger(__name__)
 
 IN_PLACE_ENV = "ATOMLOSS_PYMATCHING_IN_PLACE"
 Q_CLIP = 1e-14  # flip probabilities are clipped to [Q_CLIP, 1 - Q_CLIP]
+PARALLEL_MERGES = ("xor", "sum")  # independent (XOR) rule, or the sum of the q (BeliefMatching)
+
+
+def check_merge(merge: str) -> str:
+    """``merge`` if it is one of ``PARALLEL_MERGES`` (ValueError otherwise)."""
+    if merge not in PARALLEL_MERGES:
+        raise ValueError(f"parallel merge must be one of {PARALLEL_MERGES}, got {merge!r}")
+    return merge
 
 
 def decode_one(matching: pymatching.Matching, syndrome: np.ndarray) -> tuple[bool, bool]:
@@ -82,12 +98,14 @@ def pair_weights(
     log_abs: np.ndarray,
     negative: np.ndarray,
     count: np.ndarray,
+    sum_merge: bool = False,
 ) -> bool:
     """Fill float64 [Q] ``w_out`` (inf for a pair without contribution) and uint64 [Q] ``obs_out``
     (observable of the kept key, 0 / 1) from contributions ``keys`` (int64 [K']): flip
     probabilities ``values[i]`` (float64 [K']), or with ``from_marg`` the posterior LLRs
     ``values[var[i]]``. ``pair_key``: int64 [Q, 2]; ``log_abs`` (float64), ``negative`` and
-    ``count`` (int64) are [K] scratch. Returns whether every weight is finite."""
+    ``count`` (int64) are [K] scratch (with ``sum_merge``, ``log_abs`` holds the sum of the
+    ``q``). Returns whether every weight is finite."""
     num_keys = log_abs.shape[0]
     for k in range(num_keys):
         log_abs[k] = 0.0
@@ -101,11 +119,14 @@ def pair_weights(
         else:
             q = values[i]
         q = min(max(q, Q_CLIP), 1.0 - Q_CLIP)
-        f = 1.0 - 2.0 * q
         k = keys[i]
-        log_abs[k] += np.log(np.abs(f) + 1e-300)
-        if f < 0.0:
-            negative[k] += 1
+        if sum_merge:
+            log_abs[k] += q
+        else:
+            f = 1.0 - 2.0 * q
+            log_abs[k] += np.log(np.abs(f) + 1e-300)
+            if f < 0.0:
+                negative[k] += 1
         count[k] += 1
     finite = True
     for p in range(pair_key.shape[0]):
@@ -115,10 +136,13 @@ def pair_weights(
             k = pair_key[p, o]
             if k < 0 or count[k] == 0:
                 continue
-            prod = np.exp(log_abs[k])
-            if negative[k] % 2 == 1:
-                prod = -prod
-            qq = min(max(0.5 * (1.0 - prod), Q_CLIP), 1.0 - Q_CLIP)
+            if sum_merge:
+                qq = min(max(log_abs[k], Q_CLIP), 1.0 - Q_CLIP)
+            else:
+                prod = np.exp(log_abs[k])
+                if negative[k] % 2 == 1:
+                    prod = -prod
+                qq = min(max(0.5 * (1.0 - prod), Q_CLIP), 1.0 - Q_CLIP)
             w = -np.log(qq) if not llr else np.log((1.0 - qq) / qq)
             if w < best:  # observable 1 only when strictly smaller
                 best = w
@@ -135,10 +159,16 @@ class PairMatcher:
     not picklable; see the module docstring)."""
 
     def __init__(
-        self, pairs: PairTable, edge_weight: EdgeWeight, *, in_place: bool | None = None
+        self,
+        pairs: PairTable,
+        edge_weight: EdgeWeight,
+        *,
+        in_place: bool | None = None,
+        merge: ParallelMerge = "xor",
     ) -> None:
         self.pairs = pairs
         self.llr = edge_weight == "llr"
+        self.sum_merge = check_merge(merge) == "sum"
         self.in_place = in_place_available() if in_place is None else in_place
         num_pairs, num_keys = pairs.num_pairs, pairs.num_keys
         self.pair_key = np.ascontiguousarray(pairs.pair_key, dtype=np.int64)
@@ -169,6 +199,7 @@ class PairMatcher:
             self._log_abs,
             self._negative,
             self._count,
+            self.sum_merge,
         )
         return self.w, self.obs, bool(finite)
 
@@ -242,5 +273,8 @@ def warm_up() -> None:
     scratch = np.empty(3), np.empty(3, i64), np.empty(3, i64)
     for from_marg in (False, True):
         for llr in (False, True):
-            pair_weights(np.full(4, 0.25), var, keys, pair_key, from_marg, llr, *out, *scratch)
+            for sum_merge in (False, True):
+                pair_weights(
+                    np.full(4, 0.25), var, keys, pair_key, from_marg, llr, *out, *scratch, sum_merge
+                )
     _WARM = True

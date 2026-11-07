@@ -400,6 +400,7 @@ detectors at the same position) and `w_space` for all others, boundary edges inc
 | `envelope` | string: `"pauli"`, `"remove_gates"` | `"pauli"` | Envelope of the edges, as for Envelope-MLE. |
 | `scale` | float > 0 | `1.0` | Overall factor of the envelope edge weights. |
 | `weights` | table `d<d> = [w_time, w_space]` | `{}` | Tuned weights per distance, each in [0, 10]; keys must be valid distances of the variant. A distance without an entry uses (0.1, 0.5) with a warning. Write the table with `atomloss tune --write-config`, or collect a weights table for the campaign specs with `atomloss tune --table`. |
+| `zero_own_flip` | bool | `false` | The published rule's third class: a heralded measurement's own measurement-flip edge (the detectors whose definitions contain the measurement, and the observable if it does) gets weight 0 instead of its class weight, because the bit of a lost atom's measurement is random. Measurements whose flip is not an edge of the matching graph (e.g. X-type ancillas on the Z graph) are unchanged. With `weights = [0.25, 0.5]` this is the published three-class rule (0.25 w time-like, 0.5 w space-like, 0 on the own flip edge). Left out of the normalized config at `false`. |
 
 Requires a single-basis detector filter (see Tags).
 
@@ -426,9 +427,9 @@ null class has `herald_flip × P(no candidate event)`. Given the class, its rows
 The posteriors become the edge weights of a matching graph on `matching_detectors`
 (BeliefMatching), which PyMatching decodes. The options a mode does not use (table below) must
 not be given (configs built in Python must keep their defaults) and are left out of the
-normalized config. The options added later (`average_from`, `x_rematch`, the `gate_*` options and
-the fast-kernel options `kernel` to `check_damping`) are also left out while at their defaults, so
-configs written before they existed keep their hashes.
+normalized config. The options added later (`average_from`, `x_rematch`, the `gate_*` options,
+the fast-kernel options `kernel` to `check_damping`, and `parallel_merge`) are also left out while
+at their defaults, so configs written before they existed keep their hashes.
 
 <!-- fields: envelope_bp -->
 | Field | Type | Default | Meaning and rules |
@@ -455,6 +456,7 @@ configs written before they existed keep their hashes.
 | `factor_rule` | string: `"sum_product"`, `"max_product"` | `"sum_product"` | Exclusivity factor: classes summed out (exact marginals) or maximized (max-marginals, `max_c π_c ∏ φ`). With `min_sum = true` the latter is *max-sum*. Needs `kernel = "fast"`. |
 | `min_sum_offset` | float in [0, 30] | `0.0` | Offset min-sum: check messages `min_sum_alpha × max(min ∣x∣ − min_sum_offset, 0)`. Only with `min_sum = true`; needs `kernel = "fast"`. |
 | `check_damping` | float in [0, 1) | `0.0` | Check-to-variable LLRs become `(1 − check_damping) × new + check_damping × old`. Needs `kernel = "fast"`. |
+| `parallel_merge` | string: `"xor"`, `"sum"` | `"xor"` | `belief_matching`, `z_belief_matching`: how the posteriors q_j of the variables that project onto one matching edge (same detectors and observable) combine. `"xor"`: as independent flips, q = ½[1 − Π(1 − 2q_j)]; `"sum"`: added, q = Σ q_j (the original BeliefMatching rule; the sum is clipped to [1e-14, 1 − 1e-14]). Both kernels. Not with `x_rematch` or `gate_gap > 0` (they use the XOR rule). Left out of the normalized config at `"xor"`. |
 | `relay_legs` | integer ≥ 0 | `16` | `relay`: legs after the first. Each resets the messages, keeps the marginals as memory and draws a memory strength per variable. |
 | `relay_iterations` | integer ≥ 1 | `30` | `relay`: iterations per leg. |
 | `gamma0` | float in [−1, 1] | `0.0` | `relay`: memory strength of the first leg. |
@@ -467,9 +469,9 @@ configs written before they existed keep their hashes.
 
 | Mode | Per shot | Options used |
 |---|---|---|
-| `belief_matching` | BP on the decoder's detectors, then BeliefMatching on `matching_detectors` (and the gated Envelope-MLE, `gate_*`) | `iterations`, `average_from`, `exactly_one`, `null_class`, `edge_weight`, `damping`, `unflagged_prior`, `unflagged_factors`, `min_sum`, `min_sum_alpha`, `x_rematch`, `gate_gap`, `gate_prune`, `gate_time_limit`, `kernel`, `schedule`, `factor_rule`, `min_sum_offset`, `check_damping` |
+| `belief_matching` | BP on the decoder's detectors, then BeliefMatching on `matching_detectors` (and the gated Envelope-MLE, `gate_*`) | `iterations`, `average_from`, `exactly_one`, `null_class`, `edge_weight`, `damping`, `unflagged_prior`, `unflagged_factors`, `min_sum`, `min_sum_alpha`, `x_rematch`, `gate_gap`, `gate_prune`, `gate_time_limit`, `kernel`, `schedule`, `factor_rule`, `min_sum_offset`, `check_damping`, `parallel_merge` |
 | `z_belief_matching` | the same with BP on `matching_detectors` only | as `belief_matching` without `x_rematch` and the `gate_*` options |
-| `relay` | relay legs (memory BP); the prediction of the converged leg with the least exact joint cost, else BeliefMatching of the first leg | as `belief_matching` without `exactly_one`, `average_from`, `x_rematch`, the `gate_*` options and the fast-kernel options (`kernel` … `check_damping`), and the `relay_*` / `gamma*` options |
+| `relay` | relay legs (memory BP); the prediction of the converged leg with the least exact joint cost, else BeliefMatching of the first leg | as `belief_matching` without `exactly_one`, `average_from`, `x_rematch`, the `gate_*` options, the fast-kernel options (`kernel` … `check_damping`) and `parallel_merge`, and the `relay_*` / `gamma*` options |
 | `icm` | on `matching_detectors`: BP class posteriors, then coordinate descent over the class of every heralded measurement, every choice scored by one class-conditioned matching | `iterations`, `null_class`, `min_sum`, `min_sum_alpha`, `icm_objective`, `icm_sweeps` |
 | `prior_icm` | the same search started from the most likely class a priori | `null_class`, `icm_objective`, `icm_sweeps` |
 | `prior_marginal` | one matching on `matching_detectors` with the rows at their prior marginals | `null_class`, `edge_weight` |

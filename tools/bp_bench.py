@@ -178,7 +178,7 @@ def _timed_shots(session: Any, prep: Any, batch: Any) -> dict[str, Any]:
             acc["mdecode"] += t6 - t5
             continue
         q = posterior(marg)[projection.var]
-        w, obs = pairs.weights(projection.key, q, cfg.edge_weight)
+        w, obs = pairs.weights(projection.key, q, cfg.edge_weight, cfg.parallel_merge)
         t4 = clock()
         m = _stock_matching(pairs, w, obs)
         t5 = clock()

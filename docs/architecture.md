@@ -198,7 +198,7 @@ The decoders:
 |---|---|---|
 | Envelope-MLE | loss-free Pauli DEM with weights ln((1−p)/p); envelope rows; per measurement the distinct XOR patterns of its candidate events' rows, weighted −ln(P/ΣP) | parity MILP with one one-hot group per heralded measurement |
 | Average-MLE | per event the Remove Gates DEM (keeping the `X_ERROR(0.5)` of lost measurements); per measurement the probability-weighted average over its candidate events; the union edge table | vectorised combination p = (1 − Π(1 − 2pᵢ))/2 of the heralded measurements' mechanisms, then a min-weight MILP |
-| Envelope-Matching | loss-free matching graph; per measurement the graph-like envelope edges with their multiplicities, classed time-like or space-like | heralded measurements merge their edges (weight w_time or w_space × scale × mean base weight) into the graph, then PyMatching |
+| Envelope-Matching | loss-free matching graph; per measurement the graph-like envelope edges with their multiplicities, classed time-like or space-like (and, with `zero_own_flip`, the measurement's own flip edge) | heralded measurements merge their edges (weight w_time or w_space × scale × mean base weight; 0 on the own flip edge with `zero_own_flip`) into the graph, then PyMatching |
 | Marginal-Matching | per measurement the marginal-loss edges from one tagged DEM pass (conditional marginals along the atom's path; only shuttling swaps move a loss, refill ends it) | merge the heralded measurements' edges (independent rule, in log space), then PyMatching; shots with the same heralds share one graph |
 | Naive Matching | PyMatching graph of the decomposed loss-free DEM | `decode_batch` |
 | Envelope-BP (not a paper decoder) | undecomposed loss-free DEM of all detectors; per measurement its loss classes (candidate events with equal envelope rows) and their priors; the merged Tanner graph and its projection onto the Z graph | sum-product BP with one exactly-one factor per heralded measurement, then PyMatching on the Z detectors with the posterior weights |
@@ -225,7 +225,9 @@ inside belief propagation:
   with the box-plus. Separate row variables would close a 4-cycle per row.
 - *BeliefMatching.* After `iterations` flooding iterations (numba kernels), every variable's
   posterior `q` is projected onto the graph of the Z detectors, and PyMatching decodes the Z
-  syndrome with weights `−ln q`. The X-type detectors thus contribute the `Z_ERROR(1/2)` half of
+  syndrome with weights `−ln q`; parallel posteriors of one edge combine as independent flips
+  (XOR), or are added as in the original BeliefMatching (`parallel_merge = "sum"`). The X-type
+  detectors thus contribute the `Z_ERROR(1/2)` half of
   the envelope and the Y correlations, which a Z-only matching decoder cannot use. The weights
   come from one numba pass (`matcher.pair_weights`, bit-identical to the numpy rule of
   `zgraph.PairTable`). Each session keeps one PyMatching graph of the projection and, when the

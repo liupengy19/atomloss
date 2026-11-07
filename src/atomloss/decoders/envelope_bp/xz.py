@@ -13,8 +13,9 @@ detectors among its detectors; one or two of them make one edge contribution wit
 observable, more are split by ``envelope_matching.graphlike_parts`` (each part with the
 variable's posterior), none drop the variable. Per shot the posterior flip probabilities
 ``q = 1 / (1 + exp(marg))`` become edge weights through ``zgraph.PairTable`` (independent rule per
-key, ``-ln q`` or ``ln((1 - q) / q)``), in one numba pass; a session keeps one matching graph and
-sets its weights in place where PyMatching can (``matcher``).
+key, or the sum of the ``q`` with ``parallel_merge = "sum"``; ``-ln q`` or ``ln((1 - q) / q)``), in
+one numba pass; a session keeps one matching graph and sets its weights in place where PyMatching
+can (``matcher``).
 
 **Relay legs** (``RelaySession``; Relay-BP, arXiv:2506.01779). Leg 0 is the merged BP of the
 belief-matching mode with memory strength ``gamma0``; every further leg resets the messages, keeps
@@ -40,7 +41,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from atomloss.decoders.envelope_bp.instance import csr_lists
-from atomloss.decoders.envelope_bp.matcher import PairMatcher
+from atomloss.decoders.envelope_bp.matcher import PairMatcher, ParallelMerge
 from atomloss.decoders.envelope_bp.zgraph import EdgeWeight, PairTable, decode_one
 from atomloss.decoders.envelope_matching import graphlike_parts
 
@@ -96,17 +97,27 @@ class Projection:
         return cls(pairs, np.asarray(var, dtype=np.int64), ids, split)
 
     def decode(
-        self, marg: np.ndarray, syndrome: np.ndarray, edge_weight: EdgeWeight
+        self,
+        marg: np.ndarray,
+        syndrome: np.ndarray,
+        edge_weight: EdgeWeight,
+        merge: ParallelMerge = "xor",
     ) -> tuple[bool, bool]:
         """(prediction, unmatched): BeliefMatching of uint8 matching-detector ``syndrome``, on a
         new matching graph (sessions use ``matcher`` / ``decode_with``)."""
         q = posterior(marg)[self.var]
-        return decode_one(self.pairs.matching(self.key, q, edge_weight), syndrome)
+        return decode_one(self.pairs.matching(self.key, q, edge_weight, merge), syndrome)
 
-    def matcher(self, edge_weight: EdgeWeight, *, in_place: bool | None = None) -> PairMatcher:
+    def matcher(
+        self,
+        edge_weight: EdgeWeight,
+        *,
+        in_place: bool | None = None,
+        merge: ParallelMerge = "xor",
+    ) -> PairMatcher:
         """A matcher of this projection for one session (persistent matching graph whose weights
         are set in place where PyMatching can; see ``matcher.PairMatcher``)."""
-        return PairMatcher(self.pairs, edge_weight, in_place=in_place)
+        return PairMatcher(self.pairs, edge_weight, in_place=in_place, merge=merge)
 
     def decode_with(
         self, matcher: PairMatcher, marg: np.ndarray, syndrome: np.ndarray
