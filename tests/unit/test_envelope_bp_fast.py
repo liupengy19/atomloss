@@ -4,8 +4,9 @@ Its factors equal ``build_attachments``; its mixture messages equal brute force 
 marginals and, for ``factor_rule = "max_product"``, max-marginals), also through the log-domain
 fallback; it is exact on trees and forests in both schedules; on real d = 3 instances its
 sum-product and min-sum runs equal the reference kernel (also with the ablation options); the
-averaged and damped outputs follow their definitions; the config fields are validated and left
-out of the normalized table at their defaults; and every variant decodes end to end."""
+averaged output follows its definition; the config fields are validated and left out of the
+normalized table at their defaults; the retired ``check_damping`` still loads and hashes but is not
+prepared; and every variant decodes end to end."""
 
 from __future__ import annotations
 
@@ -30,6 +31,7 @@ from test_envelope_bp import (
 
 from atomloss.config import ConfigError, EnvelopeBPConfig, load_config
 from atomloss.config.enums import EnvelopeBPMode
+from atomloss.config.hashing import decoder_hash
 from atomloss.decoders.base import shot_inputs
 from atomloss.decoders.envelope_bp import prepare
 from atomloss.decoders.envelope_bp.bp import LLR_CLIP, build_attachments
@@ -310,10 +312,9 @@ def test_fast_flooding_equals_the_reference(options: dict[str, Any]) -> None:
     assert worst < tol, worst
 
 
-def test_average_and_damping_follow_their_definitions() -> None:
+def test_average_follows_its_definition() -> None:
     """``average_from = k`` is the mean of the marginals of runs with k..N iterations (no early
-    stop). One flooding iteration from zero messages with check damping d gives the marginal
-    ``i + (1 - d) s`` (intrinsic i, check sum s), so it is linear in d."""
+    stop)."""
     prep = prepare(problem(3), EnvelopeBPConfig())
     graph, inst = prep.graph, prep.instance
     assert graph is not None
@@ -331,16 +332,11 @@ def test_average_and_damping_follow_their_definitions() -> None:
                 run(iterations=6, average_from=3), np.mean(stepped[2:], axis=0), atol=1e-9
             )
             np.testing.assert_allclose(run(iterations=6, average_from=6), stepped[5], atol=1e-12)
-            if not layered:
-                plain = stepped[0]
-                quarter, half = (run(iterations=1, check_damping=d) for d in (0.25, 0.5))
-                np.testing.assert_allclose(2 * (plain - quarter), plain - half, atol=1e-9)
-                assert np.abs(plain - half).max() > 0.1
 
 
 def test_options_change_the_messages() -> None:
-    """The schedule, the factor rule, the offset and the averaging each change the marginals of
-    a heralded shot, and the min-sum offset 0 / check damping 0 are the plain kernels."""
+    """The schedule, the factor rule and the averaging each change the marginals of a heralded
+    shot."""
     prep = prepare(problem(3), EnvelopeBPConfig())
     graph, inst = prep.graph, prep.instance
     assert graph is not None
@@ -355,12 +351,8 @@ def test_options_change_the_messages() -> None:
         {"layered": True},
         {"max_product": True},
         {"average_from": 5},
-        {"check_damping": 0.3},
     ):
         assert np.abs(marg(**kw) - base).max() > 1e-3, kw
-    ms = marg(min_sum=True, alpha=0.8)
-    assert np.abs(marg(min_sum=True, alpha=0.8, offset=0.3) - ms).max() > 1e-3
-    np.testing.assert_array_equal(marg(min_sum=True, alpha=0.8, offset=0.0), ms)
 
 
 # --------------------------------------------------------------------------------------------
@@ -370,24 +362,26 @@ def test_options_change_the_messages() -> None:
 
 def test_config_fields() -> None:
     default = EnvelopeBPConfig().to_dict()
-    for key in ("kernel", "schedule", "factor_rule", "min_sum_offset", "check_damping"):
+    for key in ("kernel", "schedule", "factor_rule", "check_damping"):
         assert key not in default
-    cfg = EnvelopeBPConfig(
-        kernel="fast",
-        schedule="layered",
-        factor_rule="max_product",
-        min_sum=True,
-        min_sum_alpha=0.8,
-        min_sum_offset=0.25,
-        check_damping=0.2,
-        average_from=4,
-    )
-    table = cfg.to_dict()
-    assert table["kernel"] == "fast" and table["average_from"] == 4
-    loaded = load_config(config_dict(**{k: v for k, v in table.items() if k != "type"}))
-    assert loaded.decoders["bp"] == cfg and load_config(loaded.to_dict()) == loaded
-    opt = FastOptions.from_config(cfg)
-    assert opt.layered and opt.max_product and opt.offset == 0.25 and opt.average_from == 4
+    fast: dict[str, Any] = {
+        "kernel": "fast",
+        "schedule": "layered",
+        "factor_rule": "max_product",
+        "min_sum": True,
+        "min_sum_alpha": 0.8,
+        "average_from": 4,
+    }
+    extras: list[dict[str, Any]] = [{}, {"check_damping": 0.2}]  # retired, still round-trips
+    for extra in extras:
+        cfg = EnvelopeBPConfig(**fast, **extra)
+        table = cfg.to_dict()
+        assert table["kernel"] == "fast" and table["average_from"] == 4
+        assert table.get("check_damping") == extra.get("check_damping")
+        loaded = load_config(config_dict(**{k: v for k, v in table.items() if k != "type"}))
+        assert loaded.decoders["bp"] == cfg and load_config(loaded.to_dict()) == loaded
+    opt = FastOptions.from_config(EnvelopeBPConfig(**fast))
+    assert opt.layered and opt.max_product and opt.alpha == 0.8 and opt.average_from == 4
     assert EnvelopeBPConfig(kernel="fast").to_dict()["kernel"] == "fast"
 
 
@@ -398,7 +392,6 @@ def test_config_fields() -> None:
         ({"factor_rule": "max_product"}, "factor_rule", 'kernel = "fast"'),
         ({"mode": "relay", "average_from": 2}, "average_from", "not used by mode 'relay'"),
         ({"check_damping": 0.1}, "check_damping", 'kernel = "fast"'),
-        ({"kernel": "fast", "min_sum_offset": 0.5}, "min_sum_offset", "min_sum = true"),
         ({"kernel": "fast", "average_from": 11}, "average_from", "[0, 10]"),
         ({"kernel": "fast", "check_damping": 1.0}, "check_damping", "check_damping < 1"),
         ({"kernel": "gpu"}, "kernel", "'reference', 'fast'"),
@@ -413,6 +406,24 @@ def test_config_rejects(decoder: dict[str, Any], key: str, reason: str) -> None:
     assert info.value.key == f"decoders.bp.{key}" and reason in info.value.reason
 
 
+def test_check_damping_is_retired() -> None:
+    """``check_damping`` (fast-kernel check-message damping) was removed after commit 9a2a374:
+    a config that sets it still loads and keeps its 9a2a374 decoder hash, so the configs of
+    earlier runs stay valid, but the decoder is refused at preparation."""
+    retired = {"kernel": "fast", "iterations": 14, "average_from": 3, "check_damping": 0.3}
+    cfg = load_config(config_dict(**retired))
+    assert cfg.decoders["bp"].to_dict()["check_damping"] == 0.3
+    assert decoder_hash(cfg, "bp") == (
+        "sha256:33024df09603f57fb596aee886155d357e69ddeced3853dc99fe85b246bbc837"
+    )
+    dc = cfg.decoders["bp"]
+    assert isinstance(dc, EnvelopeBPConfig)
+    with pytest.raises(ValueError, match="check_damping was removed"):
+        prepare(problem(3), dc)
+    with pytest.raises(ValueError, match="check_damping was removed"):
+        FastOptions.from_config(dc)
+
+
 FAST_VARIANTS: list[dict[str, Any]] = [
     {},
     {"schedule": "layered", "iterations": 5},
@@ -420,8 +431,7 @@ FAST_VARIANTS: list[dict[str, Any]] = [
     {"min_sum": True, "factor_rule": "max_product", "schedule": "layered", "iterations": 3},
     {"factor_rule": "max_product"},
     {"average_from": 3},
-    {"min_sum": True, "min_sum_offset": 0.3, "check_damping": 0.3},
-    {"damping": 0.3, "check_damping": 0.3},
+    {"damping": 0.3},
     {"exactly_one": False},
     {"unflagged_factors": True},
     {"edge_weight": "llr"},
@@ -448,29 +458,6 @@ def test_fast_variants_decode(options: dict[str, Any]) -> None:
     assert errors <= ref_errors + max(4, ref_errors // 4), (errors, ref_errors)
     if set(options) <= {"mode", "exactly_one", "edge_weight"}:  # sum-product flooding
         np.testing.assert_array_equal(res.pred, ref)
-
-
-def test_parallel_flooding_is_bit_identical() -> None:
-    """``threads > 1`` runs the flooding check pass in parallel with the per-variable sums in the
-    serial order: the marginals are bit-identical (sum-product, min-sum, averaged, damped); the
-    layered schedule stays serial."""
-    prep = prepare(problem(3), EnvelopeBPConfig())
-    graph, inst = prep.graph, prep.instance
-    assert graph is not None
-    for kw in (
-        {},
-        {"min_sum": True, "alpha": 0.8},
-        {"average_from": 4, "check_damping": 0.2},
-        {"min_sum": True, "offset": 0.1, "max_product": True},
-    ):
-        serial = FastBP(graph, inst, FastOptions(**kw), prep.cls_lp, prep.null_lp)
-        par = FastBP(graph, inst, FastOptions(**kw, threads=2), prep.cls_lp, prep.null_lp)
-        for flags, det in _shots_of(prep, 40):
-            a, b = serial.run(flags, det), par.run(flags, det)
-            np.testing.assert_array_equal(a.marg, b.marg)
-            assert (a.converged, a.iterations) == (b.converged, b.iterations)
-    with pytest.raises(ValueError, match="flooding"):
-        FastOptions(layered=True, threads=2)
 
 
 def test_average_keeps_converged_marginals() -> None:

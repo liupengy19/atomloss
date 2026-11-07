@@ -24,8 +24,8 @@ non-negative, so ``S / D`` has a relative error of a few ulps for any inputs; th
 1e-3 (|LLR| near the clip of 30). The output ratio of a check edge is ``D / S`` (positive LLR) or
 ``S / D``, clipped to ``exp(±30)`` as the reference clips its inputs and outputs to ±30.
 
-**Min-sum checks in the LLR domain**: normalized and offset min-sum,
-``alpha * max(min |x| - offset, 0)``, clipped to ±30 (``offset = 0``: the reference's min-sum).
+**Min-sum checks in the LLR domain**: normalized min-sum, ``alpha * min |x|``, clipped to ±30
+(the reference's min-sum).
 
 **Factor stage, transcendental-free.** Row inputs ``boxplus(prior, check sum, other rows)`` and
 intrinsics ``boxplus(prior, rows)`` use the same ``(S, D)`` recursion; the mixture messages are
@@ -43,21 +43,14 @@ computed (``belief_matching`` does not use them).
 
 **Options.** ``layered``: serial schedule over the checks (each check reads the latest marginals
 and updates them at once); the mixture factors still run once per iteration before the check
-sweep. ``check_damping``: ``msg <- (1 - d) new + d old`` on the check-to-variable LLRs (in the
-ratio domain ``new^(1 - d) old^d``, which costs an exp and two logs per edge). ``damping``: the
-same on the factor-to-row messages (as in the reference). ``average_from = k`` (1-based): the
-output marginals are the mean of the posterior LLRs of iterations ``k`` to the last one run, or
-the marginals of the last iteration when fewer than ``k`` ran or BP stopped on a converged
-iteration (whose marginals satisfy every check); the rule of the reference kernel's
-``average_from`` (``merged.MergedGraph.run``). The early-stop test is incremental: a variable
-whose hard decision flips toggles the parity of its checks (flips are found 8 variables per
-64-bit word), and BP stops once no check differs from the syndrome (the reference's rule, without
-a pass over all Tanner edges).
-
-**Threads.** ``FastOptions.threads > 1`` (API only, for per-shot latency; not in the config,
-and not for forked workers, as the OpenMP pool is not fork-safe once started) runs the flooding
-check pass over blocks of checks on numba threads and then gathers every variable's messages in
-var-major order, the order of the serial scatter, so the marginals are bit-identical.
+sweep. ``damping``: ``msg <- (1 - d) new + d old`` on the factor-to-row messages (as in the
+reference). ``average_from = k`` (1-based): the output marginals are the mean of the posterior
+LLRs of iterations ``k`` to the last one run, or the marginals of the last iteration when fewer
+than ``k`` ran or BP stopped on a converged iteration (whose marginals satisfy every check); the
+rule of the reference kernel's ``average_from`` (``merged.MergedGraph.run``). The early-stop test
+is incremental: a variable whose hard decision flips toggles the parity of its checks (flips are
+found 8 variables per 64-bit word), and BP stops once no check differs from the syndrome (the
+reference's rule, without a pass over all Tanner edges).
 
 **Workspace.** ``FastBP`` (one per session) allocates every array once, sized for the worst
 shot (every measurement heralded), and fills the factors of a shot into it
@@ -72,8 +65,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
 import numpy as np
-from numba import njit, prange, set_num_threads
-from numba.core import config as numba_config
+from numba import njit
 
 from atomloss.decoders.envelope_bp.bp import LLR_CLIP
 from atomloss.decoders.envelope_bp.merged import MergedGraph
@@ -426,7 +418,7 @@ def _scan_flips(
 # Check passes
 # ------------------------------------------------------------------------------------------------
 
-_SCATTER, _LAYERED, _STORE = 0, 1, 2  # what a check update does with its new messages
+_SCATTER, _LAYERED = 0, 1  # what a check update does with its new messages
 
 
 @njit(**_JIT, inline="always")
@@ -439,7 +431,6 @@ def _sp_check(
     msg: np.ndarray,  # float64 [E]: check-to-variable ratios (in/out)
     acc: np.ndarray,  # float64 [V]: products of the new messages (_SCATTER)
     buf: np.ndarray,  # float64 [>= 4 deg]
-    check_damping: float,
     mode: int,
 ) -> None:
     """Sum-product update of one check in the ratio domain (module docstring)."""
@@ -471,8 +462,6 @@ def _sp_check(
         d_out = sp * d + dp * s
         m = s_out / d_out if neg != (su < 0.0) else d_out / s_out
         m = min(max(m, R_MIN), R_MAX)
-        if check_damping > 0.0:
-            m = np.exp((1.0 - check_damping) * np.log(m) + check_damping * np.log(msg[e]))
         s, d = s + u * d, d + u * s
         if mode == _LAYERED:
             rin[cvar[e]] = buf[3 * deg + k] * m
@@ -492,11 +481,9 @@ def _ms_check(
     acc: np.ndarray,  # float64 [V]: sums of the new messages (_SCATTER)
     buf: np.ndarray,  # float64 [>= deg]
     alpha: float,
-    offset: float,
-    check_damping: float,
     mode: int,
 ) -> None:
-    """Normalized / offset min-sum update of one check in the LLR domain."""
+    """Normalized min-sum update of one check in the LLR domain."""
     min1 = np.inf
     min2 = np.inf
     for k in range(deg):
@@ -507,16 +494,14 @@ def _ms_check(
         a = abs(x)
         min2 = min(min2, max(min1, a))
         min1 = min(min1, a)
-    out1 = min(alpha * max(min1 - offset, 0.0), LLR_CLIP)
-    out2 = min(alpha * max(min2 - offset, 0.0), LLR_CLIP)
+    out1 = min(alpha * min1, LLR_CLIP)
+    out2 = min(alpha * min2, LLR_CLIP)
     for k in range(deg):
         e = lo + k
         x = buf[k]
         m = out2 if abs(x) == min1 else out1
         if neg != (x < 0.0):
             m = -m
-        if check_damping > 0.0:
-            m = (1.0 - check_damping) * m + check_damping * msg[e]
         if mode == _LAYERED:
             vin[cvar[e]] = x + m
         elif mode == _SCATTER:
@@ -536,8 +521,6 @@ def _checks(
     acc: np.ndarray,
     buf: np.ndarray,
     alpha: float,
-    offset: float,
-    check_damping: float,
 ) -> None:
     """Serial check pass: flooding accumulates the new messages per variable into ``acc``
     (reset here), layered updates the marginals ``xin`` check by check."""
@@ -553,64 +536,9 @@ def _checks(
             continue
         neg = syndrome[c] != 0
         if min_sum:
-            _ms_check(lo, deg, neg, cvar, xin, msg, acc, buf, alpha, offset, check_damping, mode)
+            _ms_check(lo, deg, neg, cvar, xin, msg, acc, buf, alpha, mode)
         else:
-            _sp_check(lo, deg, neg, cvar, xin, msg, acc, buf, check_damping, mode)
-
-
-@njit(**_JIT, parallel=True)
-def _checks_parallel(
-    min_sum: bool,
-    chk_ptr: np.ndarray,
-    cvar: np.ndarray,
-    syndrome: np.ndarray,
-    xin: np.ndarray,
-    msg: np.ndarray,
-    acc: np.ndarray,
-    bufs: np.ndarray,  # float64 [B, L]: one scratch row per block of checks
-    cblock: np.ndarray,  # int32 [B + 1]: checks of block b
-    var_ptr: np.ndarray,
-    vedge: np.ndarray,  # int32 [E]: check-major edge of every var-major Tanner edge
-    alpha: float,
-    offset: float,
-    check_damping: float,
-    chk: np.ndarray,  # float64 [V]: check products / sums (out)
-    xintr: np.ndarray,  # float64 [V]: intrinsics
-    hnew: np.ndarray,  # uint8: hard decisions of the new marginals (out)
-) -> None:
-    """Flooding check pass over blocks of checks in parallel, then per variable (in parallel)
-    the product / sum of its new messages in var-major order (the order in which ``_checks``
-    accumulates, so the result is bit-identical to it), the new marginal and its hard
-    decision."""
-    for b in prange(cblock.shape[0] - 1):
-        buf = bufs[b]
-        for c in range(cblock[b], cblock[b + 1]):
-            lo = chk_ptr[c]
-            deg = chk_ptr[c + 1] - lo
-            if deg == 0:
-                continue
-            neg = syndrome[c] != 0
-            if min_sum:
-                _ms_check(
-                    lo, deg, neg, cvar, xin, msg, acc, buf, alpha, offset, check_damping, _STORE
-                )
-            else:
-                _sp_check(lo, deg, neg, cvar, xin, msg, acc, buf, check_damping, _STORE)
-    for v in prange(acc.shape[0]):
-        if min_sum:
-            x = 0.0
-            for k in range(var_ptr[v], var_ptr[v + 1]):
-                x += msg[vedge[k]]
-            chk[v] = x
-            xin[v] = xintr[v] + x
-            hnew[v] = xin[v] < 0.0
-        else:
-            x = 1.0
-            for k in range(var_ptr[v], var_ptr[v + 1]):
-                x *= msg[vedge[k]]
-            chk[v] = x
-            xin[v] = xintr[v] * x
-            hnew[v] = xin[v] > 1.0
+            _sp_check(lo, deg, neg, cvar, xin, msg, acc, buf, mode)
 
 
 # ------------------------------------------------------------------------------------------------
@@ -631,26 +559,20 @@ def _run(
     layered: bool,
     max_product: bool,
     damping: float,
-    check_damping: float,
     average_from: int,
     stop: bool,
     alpha: float,
-    offset: float,
     work: tuple[np.ndarray, ...],
-    par: tuple[np.ndarray, np.ndarray, np.ndarray],
 ) -> tuple[int, int]:
     """BP of one shot; writes the posterior LLRs into ``work[0]``. Sum-product checks keep every
     message and marginal as a ratio ``exp(-LLR)`` (``xin``: marginals, ``chk``: check products,
-    ``xintr``: intrinsics), min-sum checks as LLRs (sums). ``par`` = (check blocks, var-major
-    edge map, per-block scratch): with more than one block the flooding check pass runs in
-    parallel (``_checks_parallel``). Returns (first converged iteration or -1, iterations run)."""
+    ``xintr``: intrinsics), min-sum checks as LLRs (sums). Returns (first converged iteration or
+    -1, iterations run)."""
     chk_ptr, cvar, var_ptr, var_det = graph
     prior_llr, r_prior, u_prior, prior_neg = prior
     fac_row_ptr, fac_cls_ptr, member, mem_ptr, slot_p, att_vars, att_ptr, att_row = fac
     marg, msg, chk, acc, xintr, xin, avg, hard, shat, chk_u, chk_neg, intr_s, intr_d = work[:13]
     u_row, r_in, n0, tw, buf, hnew = work[13:]
-    cblock, vedge, bufs = par
-    parallel = cblock.shape[0] > 2 and not layered
     num_var = prior_llr.shape[0]
     num_chk = chk_ptr.shape[0] - 1
     unit = 0.0 if min_sum else 1.0  # a message without information
@@ -724,44 +646,8 @@ def _run(
                     x = intr_s[a] / intr_d[a] if prior_neg[v] else intr_d[a] / intr_s[a]
                     xin[v] = x * chk[v]
                 xintr[v] = x
-        if parallel:
-            _checks_parallel(
-                min_sum,
-                chk_ptr,
-                cvar,
-                syndrome,
-                xin,
-                msg,
-                acc,
-                bufs,
-                cblock,
-                var_ptr,
-                vedge,
-                alpha,
-                offset,
-                check_damping,
-                chk,
-                xintr,
-                hnew,
-            )
-        else:
-            _checks(
-                min_sum,
-                layered,
-                chk_ptr,
-                cvar,
-                syndrome,
-                xin,
-                msg,
-                acc,
-                buf,
-                alpha,
-                offset,
-                check_damping,
-            )
-        if parallel:
-            pass  # marginals and hard decisions are set by _checks_parallel
-        elif min_sum:
+        _checks(min_sum, layered, chk_ptr, cvar, syndrome, xin, msg, acc, buf, alpha)
+        if min_sum:
             for v in range(num_var):
                 if not layered:
                     chk[v] = acc[v]
@@ -830,45 +716,39 @@ class FastOptions:
     layered: bool = False  # serial schedule over the checks (else flooding)
     min_sum: bool = False  # min-sum checks (LLR domain), else sum-product (ratio domain)
     alpha: float = 1.0  # min-sum normalization
-    offset: float = 0.0  # min-sum offset: alpha * max(min |x| - offset, 0)
     max_product: bool = False  # max-product mixture factors, else sum-product
     damping: float = 0.0  # factor-to-row messages
-    check_damping: float = 0.0  # check-to-variable messages
     average_from: int = 0  # 1-based first averaged iteration (not on convergence); 0 = last only
     stop_on_converge: bool = True  # stop once the hard decision satisfies the syndrome
-    threads: int = 1  # > 1: the flooding check pass in parallel (numba threads; same result)
 
     def __post_init__(self) -> None:
         if self.iterations < 1:
             raise ValueError(f"iterations must be >= 1, got {self.iterations}")
         if not 0.0 < self.alpha <= 1.0:
             raise ValueError(f"alpha must be in (0, 1], got {self.alpha}")
-        if self.offset < 0.0:
-            raise ValueError(f"offset must be >= 0, got {self.offset}")
-        if (self.alpha != 1.0 or self.offset != 0.0) and not self.min_sum:
-            raise ValueError("alpha and offset need min_sum")
-        for name in ("damping", "check_damping"):
-            if not 0.0 <= getattr(self, name) < 1.0:
-                raise ValueError(f"{name} must be in [0, 1), got {getattr(self, name)}")
+        if self.alpha != 1.0 and not self.min_sum:
+            raise ValueError("alpha needs min_sum")
+        if not 0.0 <= self.damping < 1.0:
+            raise ValueError(f"damping must be in [0, 1), got {self.damping}")
         if not 0 <= self.average_from <= self.iterations:
             raise ValueError(
                 f"average_from must be in [0, iterations = {self.iterations}], "
                 f"got {self.average_from}"
             )
-        if self.threads < 1 or (self.threads > 1 and self.layered):
-            raise ValueError(f"threads must be 1, or > 1 with flooding, got {self.threads}")
 
     @classmethod
     def from_config(cls, cfg: EnvelopeBPConfig) -> FastOptions:
+        if cfg.check_damping:
+            raise ValueError(
+                "check_damping was removed after atomloss commit 9a2a374 (not used by the paper)"
+            )
         return cls(
             iterations=cfg.iterations,
             layered=cfg.schedule == "layered",
             min_sum=cfg.min_sum,
             alpha=cfg.min_sum_alpha,
-            offset=cfg.min_sum_offset,
             max_product=cfg.factor_rule == "max_product",
             damping=cfg.damping,
-            check_damping=cfg.check_damping,
             average_from=cfg.average_from,
         )
 
@@ -878,28 +758,6 @@ class FastResult:
     marg: np.ndarray  # float64 [V]: posterior LLRs (a view of the workspace)
     converged: int  # first iteration whose hard decision satisfies every check, or -1
     iterations: int  # iterations run
-
-
-def _parallel_layout(
-    graph: MergedGraph, threads: int, width: int
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """(int32 check blocks, int32 var-major -> check-major edge map, float64 scratch per
-    block) of the parallel check pass: 4 blocks per thread with about equal Tanner edges. One
-    thread: a single block (the serial pass)."""
-    num_chk = graph.num_detectors
-    if threads <= 1:
-        return (
-            np.array([0, num_chk], np.int32),
-            np.zeros(0, np.int32),
-            np.zeros((1, 1), np.float64),
-        )
-    nblock = min(4 * threads, max(num_chk, 1))
-    edges = graph.chk_ptr.astype(np.int64)
-    cuts = np.searchsorted(edges, np.linspace(0, edges[-1], nblock + 1), side="left")
-    cblock = np.unique(np.concatenate([[0], np.clip(cuts, 0, num_chk), [num_chk]]))
-    vedge = np.empty(len(graph.chk_edge), np.int32)
-    vedge[graph.chk_edge] = np.arange(len(graph.chk_edge), dtype=np.int32)
-    return cblock.astype(np.int32), vedge, np.zeros((len(cblock) - 1, width), np.float64)
 
 
 def _prior_arrays(prior_llr: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
@@ -984,7 +842,6 @@ class FastBP:
             np.zeros(4 * max_deg + 4, f64),  # buf
             np.zeros(-(-num_var // 8) * 8, np.uint8),  # hnew (padded to 64-bit words)
         )
-        self._par = _parallel_layout(graph, options.threads, 4 * max_deg + 4)
 
     @property
     def marg(self) -> np.ndarray:
@@ -1035,9 +892,6 @@ class FastBP:
         opt = self.options
         prior = self._prior if prior_llr is None else _prior_arrays(prior_llr)
         syn = np.ascontiguousarray(syndrome, dtype=np.uint8)
-        if opt.threads > 1:
-            pool = int(numba_config.NUMBA_NUM_THREADS)  # pyright: ignore[reportAttributeAccessIssue]
-            set_num_threads(min(opt.threads, pool))
         converged, iters = _run(
             opt.min_sum,
             self._graph,
@@ -1050,13 +904,10 @@ class FastBP:
             opt.layered,
             opt.max_product,
             opt.damping,
-            opt.check_damping,
             opt.average_from,
             opt.stop_on_converge,
             opt.alpha,
-            opt.offset,
             self._work,
-            self._par,
         )
         return FastResult(self._work[0], int(converged), int(iters))
 

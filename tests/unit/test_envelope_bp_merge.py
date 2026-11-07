@@ -236,8 +236,6 @@ def test_config_field_is_left_out_at_its_default() -> None:
         ({"mode": "relay", "parallel_merge": "sum"}, "not used by mode 'relay'"),
         ({"mode": "icm", "detectors": ["Z_0"], "parallel_merge": "sum"}, "not used by mode 'icm'"),
         ({"mode": "oracle", "parallel_merge": "sum"}, "not used by mode 'oracle'"),
-        ({"x_rematch": True, "parallel_merge": "sum"}, "XOR merge only"),
-        ({"gate_gap": 1.0, "parallel_merge": "sum"}, "XOR merge only"),
     ],
 )
 def test_config_rejects(decoder: dict[str, Any], reason: str) -> None:

@@ -28,14 +28,12 @@ off posterior marginals.
    session whose weights are set in place where PyMatching can (``matcher``).
 
 Ablations: ``exactly_one = false`` (rows as independent priors), ``unflagged_prior`` /
-``unflagged_factors`` (losses whose herald is down), ``damping``, ``min_sum``. Accuracy options:
-``average_from`` (match on the posteriors averaged over the late iterations; both kernels),
-``x_rematch`` (match the other basis first and reweight the Z parts it used, ``rematch``) and
-``gate_gap`` (the complementary gap of the matching as soft output, and the Envelope-MLE MILP,
-HiGHS, on the shots whose gap is below it; ``gate``). ``kernel = "fast"`` runs BP with ``fastbp``
-(the same messages with cheaper arithmetic, and the options ``schedule``, ``factor_rule``,
-``min_sum_offset``, ``check_damping``); the readout after BP is the same for both kernels. Other
-modes:
+``unflagged_factors`` (losses whose herald is down), ``damping``, ``min_sum``. Accuracy option:
+``average_from`` (match on the posteriors averaged over the late iterations; both kernels).
+``kernel = "fast"`` runs BP with ``fastbp`` (the same messages with cheaper arithmetic, and the
+options ``schedule``, ``factor_rule``); the readout after BP is the same for both kernels. The
+retired option ``check_damping`` is still accepted by the config, but ``prepare`` refuses a
+decoder that sets it. Other modes:
 ``relay`` (memory-BP legs, the converged solution of least exact cost; ``xz``), and on the
 matching detectors only (``zgraph``): ``z_belief_matching``, ``icm`` / ``prior_icm`` (class
 searches scored by matching), ``prior_marginal`` and ``oracle`` (true classes; the engine then
@@ -88,16 +86,14 @@ from atomloss.decoders.envelope_bp.build import (
     matching_patch,
     matching_problem,
 )
-from atomloss.decoders.envelope_bp.gate import GapMatcher, MleGate
 from atomloss.decoders.envelope_bp.instance import EnvelopeInstance
 from atomloss.decoders.envelope_bp.matcher import PairMatcher, warm_up as warm_up_matcher
 from atomloss.decoders.envelope_bp.merged import MergedGraph, or_relaxed_prior
-from atomloss.decoders.envelope_bp.rematch import XRematch, decode_keys
 from atomloss.decoders.envelope_bp.xz import Projection, RelaySession, relay_rng, run_relay
 from atomloss.decoders.envelope_bp.zgraph import ZGraph, ZGraphSession
 from atomloss.decoders.marginal_matching import BaseGraph
 from atomloss.decoders.naive_matching import NaiveFallback, warn_unmatched
-from atomloss.decoders.patterns import MAX_SUBSETS, MeasurementPatterns, PatternLimitError
+from atomloss.decoders.patterns import MAX_SUBSETS, PatternLimitError
 
 if TYPE_CHECKING:
     from atomloss.config.decoders import EnvelopeBPConfig
@@ -133,9 +129,6 @@ class PreparedEnvelopeBP:
     null_lp_u: np.ndarray | None = None
     row_q: np.ndarray | None = None  # OR relaxation: prior row marginals (inst.meas_rows)
     meas_with_rows: np.ndarray | None = None  # int32: measurements with rows (unflagged_factors)
-    gap: GapMatcher | None = None  # gate_gap > 0: complementary-gap BeliefMatching
-    gate: MleGate | None = None  # gate_gap > 0: Envelope-MLE (HiGHS) on the small-gap shots
-    rematch: XRematch | None = None  # x_rematch: matching of the other basis first
 
     @property
     def kind(self) -> Literal["matching"]:
@@ -275,7 +268,7 @@ class EnvelopeBPSession:
                     unflagged=unflagged,
                     prior_llr=prior,
                 )
-                return self._readout(fast.marg, det, det_m, flags)
+                return projection.decode_with(matcher, fast.marg, det_m)
             if cfg.exactly_one:
                 state = graph.new_state(
                     prep.instance,
@@ -323,7 +316,7 @@ class EnvelopeBPSession:
                 prior_llr=prior,
                 average_from=cfg.average_from,
             )
-            return self._readout(res.marg, det, det_m, flags)
+            return projection.decode_with(matcher, res.marg, det_m)
         zs = self.zsession
         assert zs is not None
         if mode is EnvelopeBPMode.PRIOR_MARGINAL:
@@ -338,31 +331,6 @@ class EnvelopeBPSession:
                 z, order = zs.prior_argmax(flags), None
             _, cost, flip, _ = zs.icm(det_m, flags, z, order)
         return bool(flip), math.isinf(cost)
-
-    def _readout(
-        self, marg: np.ndarray, det: np.ndarray, det_m: np.ndarray, flags: np.ndarray
-    ) -> tuple[bool, bool]:
-        """(prediction, unmatched) from the posterior LLRs ``marg`` of either kernel:
-        BeliefMatching, after the rematch over the other basis (``x_rematch``) and with the
-        Envelope-MLE gate on the small-gap shots (``gate_gap``)."""
-        prep, cfg = self.prepared, self.cfg
-        projection, matcher = prep.projection, self.matcher
-        assert projection is not None and matcher is not None
-        weights = None if prep.rematch is None else prep.rematch.z_weights(marg, det)
-        if prep.gap is None:
-            if weights is not None:
-                return decode_keys(projection.pairs, weights, det_m)
-            return projection.decode_with(matcher, marg, det_m)
-        assert prep.gate is not None
-        if weights is None:
-            flip, gap, no_match = prep.gap.decode(marg, det_m, cfg.edge_weight)
-        else:
-            flip, gap, no_match = prep.gap.decode_weights(weights, det_m)
-        if not no_match and gap < cfg.gate_gap:
-            solved, _ = prep.gate.solve(det, flags, marg)
-            if solved is not None:
-                flip = solved
-        return flip, no_match
 
     def close(self) -> None:
         self.zsession = None
@@ -397,6 +365,11 @@ def prepare(
     if len(detector_bases(cfg.matching_detectors)) != 1:
         raise ValueError(
             f"matching_detectors must be of a single basis, got {list(cfg.matching_detectors)}"
+        )
+    if cfg.check_damping > 0:
+        raise ValueError(
+            "check_damping was removed after atomloss commit 9a2a374 (not used by the paper); "
+            "decoder cannot be prepared"
         )
     mode = cfg.mode
     envelope = Envelope(cfg.envelope)
@@ -454,21 +427,6 @@ def prepare(
         cls_lp, null_lp = zgraph.cls_lp, zgraph.null_lp
     if mode is EnvelopeBPMode.RELAY or (mode in _SEARCH and cfg.icm_objective == "pattern"):
         _check_subsets(inst, mode)
-    rematch = None
-    if cfg.x_rematch:
-        assert graph is not None and projection is not None
-        rematch = _x_rematch(problem, graph, projection, cfg.matching_detectors)
-    gap = gate = None
-    if cfg.gate_gap > 0:
-        assert graph is not None and projection is not None
-        gap = GapMatcher.build(projection)
-        patterns = problem.memo(
-            f"envelope_bp:patterns:{envelope.value}",
-            lambda: MeasurementPatterns.build(problem, envelope, map_fn=map_fn, cache=cache),
-        )
-        gate = MleGate.build(
-            problem, graph, patterns, prune=cfg.gate_prune, time_limit=cfg.gate_time_limit
-        )
     warm_up()
     warm_up_matcher()
     if cfg.kernel == "fast":
@@ -488,37 +446,4 @@ def prepare(
         null_lp_u=null_lp_u,
         row_q=row_q,
         meas_with_rows=meas_with_rows,
-        gap=gap,
-        gate=gate,
-        rematch=rematch,
     )
-
-
-def _other_basis(tags: Sequence[str]) -> tuple[str, ...]:
-    """``("Z_0",)`` -> ``("X_0",)``: the detector tags of the other basis on the same patches."""
-    swap = {"Z": "X", "X": "Z"}
-    return tuple(sorted(swap[t[0]] + t[1:] for t in tags if t[:1] in swap and t[1:2] == "_"))
-
-
-def _x_rematch(
-    problem: LossProblem, graph: MergedGraph, projection: Projection, tags: Sequence[str]
-) -> XRematch:
-    """The rematch over the other basis of ``tags`` (``x_rematch``)."""
-    other = _other_basis(tags)
-    xproblem = matching_problem(problem, other)
-    if not xproblem.num_detectors:
-        raise ValueError(f"x_rematch: the circuit has no {list(other)} detectors")
-    columns = matching_columns(problem, xproblem)  # ValueError if BP does not see them
-    det_index = np.full(problem.num_detectors, -1, dtype=np.int64)
-    det_index[columns] = np.arange(len(columns), dtype=np.int64)
-    xproj = problem.memo(
-        f"envelope_bp:projection:instance:x_rematch:{','.join(other)}",
-        lambda: Projection.build(
-            graph,
-            det_index,
-            xproblem.num_detectors,
-            matching_patch(xproblem),
-            BaseGraph.from_problem(xproblem).faults(),
-        ),
-    )
-    return XRematch.build(projection, xproj, columns)
