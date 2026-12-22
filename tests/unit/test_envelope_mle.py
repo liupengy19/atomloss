@@ -19,6 +19,7 @@ from atomloss.config.decoders import EnvelopeMLEConfig
 from atomloss.config.enums import Envelope, Order, Variant
 from atomloss.decoders.base import DecodeResult, ProblemView, Status, shot_inputs
 from atomloss.decoders.dem import SparseDEM, csc_from_columns, logit_weights
+from atomloss.decoders.naive_matching import NaiveFallback
 from atomloss.decoders.patterns import MeasurementPatterns, PatternLimitError
 from atomloss.decoders.problem import LossProblem
 from atomloss.decoders.registry import prepare_decoder
@@ -88,6 +89,8 @@ def test_prepare(envelope: Envelope) -> None:
         np.testing.assert_array_equal(getattr(clone, name), getattr(prepared, name))
     np.testing.assert_array_equal(clone.pauli_columns.toarray(), prepared.pauli_columns.toarray())
     np.testing.assert_array_equal(clone.patterns.weight, prepared.patterns.weight)
+    assert isinstance(prepared.fallback, NaiveFallback)
+    assert isinstance(clone.fallback, NaiveFallback)
     assert clone.fallback.dem_text == prepared.fallback.dem_text
 
 
