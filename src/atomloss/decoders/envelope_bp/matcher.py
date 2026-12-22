@@ -3,10 +3,11 @@ matching graph per session whose weights are rewritten in place.
 
 **Weights** (``pair_weights``). The rule of ``zgraph.PairTable`` (independent rule per key,
 ``-ln q`` or ``ln((1 - q) / q)``, the smaller weight of the two observables of a pair, observable
-0 on ties) with the same floating-point operations in the same order as the numpy reference
+0 on ties). The kernel uses scalar logarithms and exponentials
 (``1 - 2q`` per contribution after clipping ``q`` to ``[Q_CLIP, 1 - Q_CLIP]``, the sum of
-``log(|1 - 2q| + 1e-300)`` and the count of negative factors per key, then ``exp``), so the weights
-are bit-identical to it. ``from_marg`` reads posterior LLRs of the variables of the contributions
+``log(|1 - 2q| + 1e-300)`` and the count of negative factors per key, then ``exp``).
+Vectorized NumPy versions of these functions can round differently across CPUs.
+``from_marg`` reads posterior LLRs of the variables of the contributions
 (``q = 1 / (1 + exp(clip(marg, -50, 50)))``, ``xz.posterior``) instead of flip probabilities.
 With ``sum_merge`` (``parallel_merge = "sum"``, the original BeliefMatching rule) the
 contributions of a key are added instead, ``q = sum_i q_i`` (each ``q_i`` clipped as above, the

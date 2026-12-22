@@ -1,5 +1,5 @@
 """Envelope-BP option ``parallel_merge`` (how the posteriors of the variables that project onto one
-matching edge combine): the numba sum rule against a numpy reference (bit for bit, both edge
+matching edge combine): the Numba sum rule against scalar and NumPy references (both edge
 rules, from flip probabilities and from posterior LLRs), its relation to the XOR rule, both
 kernels' sessions against a per-shot readout of their BP marginals, and the config field (left
 out of the normalized table at ``"xor"``, so existing hashes stay)."""
@@ -26,33 +26,16 @@ from atomloss.loss import LossSampler
 from atomloss.loss.batch import ShotBatch
 
 
-def reference_sum_weights(
-    pairs: PairTable, keys: np.ndarray, q: np.ndarray, edge_weight: EdgeWeight
-) -> tuple[np.ndarray, np.ndarray]:
-    """The sum rule in numpy: q of a key = the sum of its clipped contributions, clipped."""
-    k = pairs.num_keys
-    total = np.bincount(keys, weights=np.clip(q, Q_CLIP, 1.0 - Q_CLIP), minlength=k)
-    present = np.bincount(keys, minlength=k) > 0
-    qq = np.clip(total, Q_CLIP, 1.0 - Q_CLIP)
-    w = -np.log(qq) if edge_weight == "neg_log" else np.log((1.0 - qq) / qq)
-    w = np.where(present, w, np.inf)
-    k0, k1 = pairs.pair_key[:, 0], pairs.pair_key[:, 1]
-    w0 = np.where(k0 >= 0, w[k0], np.inf)
-    w1 = np.where(k1 >= 0, w[k1], np.inf)
-    use1 = w1 < w0
-    return np.where(use1, w1, w0), use1
-
-
 @pytest.mark.parametrize("edge_weight", ["neg_log", "llr"])
 @pytest.mark.parametrize("seed", range(6))
-def test_sum_kernel_is_bit_identical_to_the_numpy_rule(edge_weight: EdgeWeight, seed: int) -> None:
+def test_sum_kernel_matches_scalar_reference_exactly(edge_weight: EdgeWeight, seed: int) -> None:
     rng = np.random.default_rng(seed)
     table = random_table(rng)
     absent = np.unique(table.pair_key[:3])
     allowed = np.setdiff1d(np.arange(table.num_keys), absent)
     keys = rng.choice(allowed, 3 * table.num_keys)
     q = random_q(rng, len(keys))
-    w_ref, obs_ref = reference_sum_weights(table, keys, q, edge_weight)
+    w_ref, obs_ref = reference_weights(table, keys, q, edge_weight, "sum")
     w, obs = table.weights(keys, q, edge_weight, "sum")
     assert np.isinf(w).any()
     assert np.array_equal(w, w_ref) and np.array_equal(obs, obs_ref)
@@ -79,7 +62,7 @@ def test_sum_kernel_reads_posterior_llrs(edge_weight: EdgeWeight) -> None:
     var = np.concatenate([rng.integers(0, num_var, table.num_keys), var])
     marg = rng.normal(0.0, 8.0, num_var)
     marg[:6] = [0.0, 60.0, -60.0, 30.0, -30.0, 1e-9]
-    w_ref, obs_ref = reference_sum_weights(table, keys, posterior(marg)[var], edge_weight)
+    w_ref, obs_ref = reference_weights(table, keys, marg[var], edge_weight, "sum", from_marg=True)
     w, obs, finite = PairMatcher(table, edge_weight, merge="sum").weights(marg, keys, var)
     assert finite
     assert np.array_equal(w, w_ref) and np.array_equal(obs.astype(bool), obs_ref)

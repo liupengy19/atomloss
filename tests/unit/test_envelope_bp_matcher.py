@@ -1,5 +1,5 @@
-"""atomloss.decoders.envelope_bp.matcher: the numba edge-weight kernel against the numpy rule of
-``PairTable`` (bit for bit, both edge rules, from flip probabilities and from posterior LLRs),
+"""atomloss.decoders.envelope_bp.matcher: the Numba kernel against the scalar and NumPy
+weight rules (both edge rules, from flip probabilities and from posterior LLRs),
 the persistent matching graph whose weights are set in place (PyMatching with
 ``Matching.set_edge_weights``) against a new graph per shot, the fallbacks to a new graph (stock
 PyMatching, ``ATOMLOSS_PYMATCHING_IN_PLACE=0``, a pair without contribution, reordered edges),
@@ -8,6 +8,7 @@ and Envelope-BP sessions with and without in-place matching."""
 from __future__ import annotations
 
 import logging
+import math
 from functools import cache
 
 import numpy as np
@@ -22,6 +23,7 @@ from atomloss.decoders.envelope_bp.matcher import (
     IN_PLACE_ENV,
     Q_CLIP,
     PairMatcher,
+    ParallelMerge,
     in_place_available,
 )
 from atomloss.decoders.envelope_bp.xz import posterior
@@ -36,24 +38,82 @@ needs_api = pytest.mark.skipif(
 )
 
 
-def reference_weights(
-    pairs: PairTable, keys: np.ndarray, q: np.ndarray, edge_weight: EdgeWeight
+def _scalar_log(x: np.ndarray) -> np.ndarray:
+    return np.array([math.log(v) for v in x])
+
+
+def _scalar_exp(x: np.ndarray) -> np.ndarray:
+    return np.array([math.exp(v) for v in x])
+
+
+def _weight_rule(
+    pairs: PairTable,
+    keys: np.ndarray,
+    values: np.ndarray,
+    edge_weight: EdgeWeight,
+    merge: ParallelMerge,
+    from_marg: bool,
+    *,
+    scalar: bool,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """The numpy rule of PairTable.weights before the numba kernel (verbatim)."""
+    """Group contributions with bincount independently of the compiled kernel."""
+    log = _scalar_log if scalar else np.log
+    exp = _scalar_exp if scalar else np.exp
+    q = values
+    if from_marg:
+        q = 1.0 / (1.0 + exp(np.clip(values, -50.0, 50.0))) if scalar else posterior(values)
+    q = np.clip(q, Q_CLIP, 1.0 - Q_CLIP)
     k = pairs.num_keys
-    f = 1.0 - 2.0 * np.clip(q, Q_CLIP, 1.0 - Q_CLIP)
-    log_abs = np.bincount(keys, weights=np.log(np.abs(f) + 1e-300), minlength=k)
-    negative = np.bincount(keys, weights=(f < 0).astype(np.float64), minlength=k)
     present = np.bincount(keys, minlength=k) > 0
-    prod = np.exp(log_abs) * np.where(negative % 2 == 1, -1.0, 1.0)
-    qq = np.clip(0.5 * (1.0 - prod), Q_CLIP, 1.0 - Q_CLIP)
-    w = -np.log(qq) if edge_weight == "neg_log" else np.log((1.0 - qq) / qq)
+    if merge == "sum":
+        total = np.bincount(keys, weights=q, minlength=k)
+    else:
+        f = 1.0 - 2.0 * q
+        log_abs = np.bincount(keys, weights=log(np.abs(f) + 1e-300), minlength=k)
+        negative = np.bincount(keys, weights=(f < 0).astype(np.float64), minlength=k)
+        prod = exp(log_abs) * np.where(negative % 2 == 1, -1.0, 1.0)
+        total = 0.5 * (1.0 - prod)
+    qq = np.clip(total, Q_CLIP, 1.0 - Q_CLIP)
+    w = -log(qq) if edge_weight == "neg_log" else log((1.0 - qq) / qq)
     w = np.where(present, w, np.inf)
     k0, k1 = pairs.pair_key[:, 0], pairs.pair_key[:, 1]
     w0 = np.where(k0 >= 0, w[k0], np.inf)
     w1 = np.where(k1 >= 0, w[k1], np.inf)
     use1 = w1 < w0
     return np.where(use1, w1, w0), use1
+
+
+def reference_weights(
+    pairs: PairTable,
+    keys: np.ndarray,
+    values: np.ndarray,
+    edge_weight: EdgeWeight,
+    merge: ParallelMerge = "xor",
+    *,
+    from_marg: bool = False,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return scalar reference weights for exact comparison with Numba.
+
+    Vectorized NumPy log and exp can round differently across CPU targets.
+    Subtraction in the XOR rule and the final logarithm can amplify that
+    difference for rare events. Check the NumPy rule in probability space,
+    keeping observables and missing edges exact for both references.
+    """
+    args = (pairs, keys, values, edge_weight, merge, from_marg)
+    w, obs = _weight_rule(*args, scalar=True)
+    vector_w, vector_obs = _weight_rule(*args, scalar=False)
+    np.testing.assert_array_equal(obs, vector_obs)
+    np.testing.assert_array_equal(np.isposinf(w), np.isposinf(vector_w))
+
+    def probability(weights: np.ndarray) -> np.ndarray:
+        if edge_weight == "neg_log":
+            return np.exp(-weights)
+        return 1.0 / (1.0 + np.exp(weights))
+
+    np.testing.assert_allclose(
+        probability(w), probability(vector_w), rtol=0, atol=8 * np.finfo(float).eps, equal_nan=False
+    )
+    return w, obs
 
 
 def random_table(
@@ -89,9 +149,7 @@ def random_q(rng: np.random.Generator, n: int) -> np.ndarray:
 
 @pytest.mark.parametrize("edge_weight", ["neg_log", "llr"])
 @pytest.mark.parametrize("seed", range(8))
-def test_kernel_weights_are_bit_identical_to_the_numpy_rule(
-    edge_weight: EdgeWeight, seed: int
-) -> None:
+def test_kernel_weights_match_scalar_reference_exactly(edge_weight: EdgeWeight, seed: int) -> None:
     rng = np.random.default_rng(seed)
     table = random_table(rng)
     # 3 contributions per key on average; the keys of the first 3 pairs get none (infinite weight)
@@ -122,7 +180,7 @@ def test_kernel_reads_posterior_llrs(edge_weight: EdgeWeight) -> None:
     var = np.concatenate([rng.integers(0, num_var, table.num_keys), var])
     marg = rng.normal(0.0, 8.0, num_var)
     marg[:6] = [0.0, 60.0, -60.0, 30.0, -30.0, 1e-9]
-    w_ref, obs_ref = reference_weights(table, keys, posterior(marg)[var], edge_weight)
+    w_ref, obs_ref = reference_weights(table, keys, marg[var], edge_weight, from_marg=True)
     w, obs, finite = PairMatcher(table, edge_weight).weights(marg, keys, var)
     assert finite
     assert np.array_equal(w, w_ref)

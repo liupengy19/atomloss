@@ -229,8 +229,8 @@ inside belief propagation:
   (XOR), or are added as in the original BeliefMatching (`parallel_merge = "sum"`). The X-type
   detectors thus contribute the `Z_ERROR(1/2)` half of
   the envelope and the Y correlations, which a Z-only matching decoder cannot use. The weights
-  come from one numba pass (`matcher.pair_weights`, bit-identical to the numpy rule of
-  `zgraph.PairTable`). Each session keeps one PyMatching graph of the projection and, when the
+  come from one Numba pass (`matcher.pair_weights`) shared by `zgraph.PairTable` and
+  `matcher.PairMatcher`. Each session keeps one PyMatching graph of the projection and, when the
   installed PyMatching has [`Matching.set_edge_weights`](../patches/pymatching/), updates
   the integer edge weights and observable flips in place. The stock build and
   `ATOMLOSS_PYMATCHING_IN_PLACE=0` build a new graph for each active shot. The timing
