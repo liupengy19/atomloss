@@ -10,7 +10,7 @@ to a figure. The details live in the module docstrings.
 | `atomloss.config` | stdlib | `atomloss/1` schema as frozen dataclasses, strict loader, hashes, point expansion, `atomloss.spec/1` campaign generator | `schema`, `decoders`, `enums`, `loader`, `hashing`, `expand`, `spec` |
 | `atomloss.circuits` | stim | surface-code loss circuits: patch layout, CNOT orders, variants as data, logical experiments, physical schedule, noise and loss emitter, detector/observable tags, viewers | `build`, `bundle`, `layout`, `orders`, `variants`, `experiments`, `schedule`, `emit`, `tags`, `visualize` |
 | `atomloss.loss` | numpy, stim | loss model tables (CSR), exact per-pattern regeneration, the fast sampler, the reference sampler (tests), `ShotBatch` | `model`, `regen`, `sampler`, `reference`, `batch`, `patterns` |
-| `atomloss.decoders` | scipy, pymatching, numba, gurobipy (lazily) | the five paper decoders and Envelope-BP, their shared DEM / envelope-row / pattern builders, the Gurobi backend, the preparation cache, weight tuning | `problem`, `dem`, `rows`, `patterns`, `gurobi`, `envelope_mle`, `average_mle`, `envelope_matching`, `marginal_matching`, `naive_matching`, `envelope_bp` (package: `instance`, `build`, `bp`, `merged`, `fastbp`, `xz`, `zgraph`, `matcher`), `cache`, `registry`, `tune`, `base` |
+| `atomloss.decoders` | scipy, pymatching, numba, gurobipy (lazily) | BP, matching and MILP decoders, their shared DEM / envelope-row / pattern builders, the Gurobi backend, the preparation cache, weight tuning | `problem`, `dem`, `rows`, `patterns`, `gurobi`, `envelope_mle`, `average_mle`, `envelope_matching`, `marginal_matching`, `naive_matching`, `envelope_bp` (package: `instance`, `build`, `bp`, `merged`, `fastbp`, `xz`, `zgraph`, `matcher`), `cache`, `registry`, `tune`, `base` |
 | `atomloss.sim` | numpy, stim | seeds, loop plan and stopping rule, scheduler and fork pool, worker, watchdog, batch planning, cost estimates | `seeds`, `plan`, `engine`, `pool`, `worker`, `watchdog`, `tasks`, `shots`, `batch`, `estimate`, `progress` |
 | `atomloss.results` | stdlib (numpy on use) | `atomloss.result/1` schema, estimators, atomic I/O, resume ledger, merge, provenance | `schema`, `stats`, `io`, `ledger`, `merge`, `provenance` |
 | `atomloss.analysis` | numpy, scipy | tidy dataset over result files, per-round rates, fits, effective distance, thresholds, distance scaling, comparisons, timeouts, tables | `dataset`, `per_round`, `fits`, `effective_distance`, `threshold`, `distance_scaling`, `compare`, `timeouts`, `table` |
@@ -201,7 +201,7 @@ The decoders:
 | Envelope-Matching | loss-free matching graph; per measurement the graph-like envelope edges with their multiplicities, classed time-like or space-like (and, with `zero_own_flip`, the measurement's own flip edge) | heralded measurements merge their edges (weight w_time or w_space × scale × mean base weight; 0 on the own flip edge with `zero_own_flip`) into the graph, then PyMatching |
 | Marginal-Matching | per measurement the marginal-loss edges from one tagged DEM pass (conditional marginals along the atom's path; only shuttling swaps move a loss, refill ends it) | merge the heralded measurements' edges (independent rule, in log space), then PyMatching; shots with the same heralds share one graph |
 | Naive Matching | PyMatching graph of the decomposed loss-free DEM | `decode_batch` |
-| Envelope-BP (not a paper decoder) | undecomposed loss-free DEM of all detectors; per measurement its loss classes (candidate events with equal envelope rows) and their priors; the merged Tanner graph and its projection onto the Z graph | sum-product BP with one exactly-one factor per heralded measurement, then PyMatching on the Z detectors with the posterior weights |
+| Envelope-BP ([BMPE settings](belief-matching.md)) | undecomposed loss-free DEM of all detectors; per measurement its loss classes (candidate events with equal envelope rows) and their priors; the merged Tanner graph and its projection onto the Z graph | sum-product BP with one exactly-one factor per heralded measurement, then PyMatching on the Z detectors with the posterior weights |
 
 `atomloss tune` fits Envelope-Matching's (w_time, w_space) by Nelder–Mead on fixed shots from a
 reserved seed stream.
@@ -231,10 +231,10 @@ inside belief propagation:
   the envelope and the Y correlations, which a Z-only matching decoder cannot use. The weights
   come from one numba pass (`matcher.pair_weights`, bit-identical to the numpy rule of
   `zgraph.PairTable`). Each session keeps one PyMatching graph of the projection and, when the
-  installed PyMatching has `Matching.set_edge_weights` (a patch of 2.4.0), sets its weights in
-  place for every shot instead of building a new graph, whose lazy rebuild costs about 20 times
-  the matching itself at d = 9; the predictions are the same. Stock PyMatching, or
-  `ATOMLOSS_PYMATCHING_IN_PLACE=0`, builds a new graph per shot.
+  installed PyMatching has [`Matching.set_edge_weights`](../patches/pymatching/), updates
+  the integer edge weights and observable flips in place. The stock build and
+  `ATOMLOSS_PYMATCHING_IN_PLACE=0` build a new graph for each active shot. The timing
+  tool checks both paths on identical inputs.
 - *Fast kernel* (`kernel = "fast"`, `fastbp`). The same messages with check-major storage,
   sum-product checks in the ratio domain `exp(−LLR)` (no transcendental per edge; a cancellation-
   free recursion for the box-plus), min-sum checks in the LLR domain, linear-domain factors, an

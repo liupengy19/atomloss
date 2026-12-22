@@ -8,7 +8,7 @@ One colour per decoder type and one marker per code, the same in every figure:
   Envelope-Matching green, Marginal-Matching plum, Naive Matching grey, Envelope-BP teal. The
   four hues pass the colour-vision checks pairwise (OKLab ΔE ≥ 15 for normal vision; ≥ 6 under
   simulated protanopia / deuteranopia, red–green being the closest pair, hence the line styles);
-  the teal of Envelope-BP (not a decoder of the paper) keeps ΔE ≥ 15 to all five under normal
+  the teal of Envelope-BP keeps ΔE ≥ 15 to all five under normal
   vision;
 - codes (marker): the memory variants Swap, Mid-SWAP, Meteor, Meteor-Swap, Toric Mid-SWAP and
   Rotated, and the experiments drawn as codes of their own: Teleportation (with and without

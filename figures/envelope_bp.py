@@ -1,6 +1,7 @@
-"""Envelope-BP against Envelope-Matching on Mid-SWAP memory (not a paper item).
+"""Exploratory Envelope-BP comparison on Mid-SWAP memory.
 
-Paper: none; Envelope-BP is not one of the paper's decoders. The envelope_bp campaign
+Paper: none (exploratory). See docs/belief-matching.md for BMPE.
+The envelope_bp campaign
 (specs/envelope_bp.toml, see specs/README.md) runs it at d = 5, 7, 9 at pure loss (p = 0.02),
 80 % loss (p = 0.0131) and 50 % loss (p = 0.008) with a fixed budget of 100,000 shots per point,
 every config pairing its decoders on the same shots.

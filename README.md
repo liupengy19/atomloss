@@ -1,8 +1,18 @@
 # atomloss
 
 atomloss simulates quantum error correction with atom loss on neutral-atom surface codes. It is
-built on [stim](https://github.com/quantumlib/Stim) and runs the simulations behind the figures
-and tables of the paper (see [Reproducing the paper](#reproducing-the-paper)).
+built on [Stim](https://github.com/quantumlib/Stim).
+
+For **Belief-Matching with Pauli Envelopes for Atom-Loss Decoding on Surface Codes**,
+start with the [reproduction guide](docs/belief-matching.md), the
+[experiment configurations](configs/belief_matching/) and the
+[per-point data](benchmarks/belief_matching/). The memory and transversal-CNOT
+comparisons through distance 13 run with the core dependencies. Only the MILP
+comparisons require Gurobi. The [optional PyMatching patch](patches/pymatching/)
+lets BMPE update edge weights and observable flips in place.
+
+The [earlier simulation campaigns](#reproducing-the-paper) have their own results,
+figure scripts and Envelope-Matching weight searches.
 
 It has four parts:
 
@@ -12,16 +22,16 @@ It has four parts:
   and its loss is heralded at that measurement.
 - **Sampling.** A fast loss sampler runs one stim frame simulation for all shots and keeps the
   loss state as bit masks.
-- **Decoding.** The five decoders of the paper, named as there, and one more:
+- **Decoding.** Six decoder families share a common interface.
 
   | Decoder | Config `type` | How it decodes | Needs |
   |---|---|---|---|
   | Envelope-MLE | `envelope_mle` | Joint MILP over the Pauli errors and the loss patterns that each heralded measurement's envelope can produce. The envelope is `"pauli"` (Pauli Envelope) or `"remove_gates"` (Remove Gates). | Gurobi |
   | Average-MLE | `average_mle` | Minimum-weight MILP on the detector error model averaged over the candidate loss events of each heralded measurement. | Gurobi |
-  | Envelope-Matching | `envelope_matching` | Matching with envelope edges reweighted by two tuned weights (w_time, w_space) per distance. | — |
+  | Envelope-Matching | `envelope_matching` | Matching with configurable time-like and space-like weights. The Belief-Matching campaign sets the measurement’s own flip weight to zero. | — |
   | Marginal-Matching | `marginal_matching` | Matching with the marginal loss edges of each heralded measurement. | — |
   | Naive Matching | `naive_matching` | Loss-unaware matching on the loss-free model (the baseline). | — |
-  | Envelope-BP | `envelope_bp` | Belief propagation on the error model of all detectors with one exactly-one factor per heralded measurement (the atom was lost at one of its candidate events, or the herald is wrong), then matching with the posterior weights (BeliefMatching). Not one of the paper's decoders. | — |
+  | Envelope-BP | `envelope_bp` | Belief propagation on the detector error model followed by matching with posterior weights. BMPE uses one exactly-one factor per heralded measurement. Independent-Prior disables this constraint. | — |
 
 - **Running and analysis.** Runs are resumable and parallel on one machine. Every block of shots
   has its own seed, so results do not depend on the number of workers, on how the work is split
@@ -122,9 +132,10 @@ Next steps:
 
 ## Reproducing the paper
 
-Every simulation figure and table of the paper, except the correlated-loss figure (no campaign
-here produces it; see [figures/README.md](figures/README.md#paper-items)), is computed from the
-results of one or more *campaigns*. A campaign goes from spec to figure in four steps:
+For the **Belief-Matching** experiments, see [the guide](docs/belief-matching.md).
+The following instructions cover the earlier decoder study. Its simulation figures
+and tables use the campaigns below, with the exception of the
+[correlated-loss figure](figures/README.md#paper-items).
 
 1. **Spec.** `specs/<campaign>.toml` (`atomloss.spec/1`) declares the campaign: its axes
    (variant, Pauli/loss composition, decoder, ...), seeds, stopping and decoder settings. The
@@ -158,7 +169,7 @@ uv run python figures/threshold_vs_composition.py                     # reads re
 | `envelope_ablation` | 2 | Envelope-MLE with both envelopes | Pauli envelope against removing the gates of lost atoms |
 | `solver_sensitivity` | 4 | Envelope-MLE with a 60 s and a 300 s time limit | how the solver time limit changes the corrections |
 | `envelope_matching_tuning` | 66 | Envelope-Matching, untuned | the Envelope-Matching weight searches, run by `atomloss tune` (not by `batch`) |
-| `envelope_bp` | 12 | Envelope-BP and its ablations, Envelope-Matching, Envelope-MLE (`mle/`) | not a paper campaign: Envelope-BP against Envelope-Matching on Mid-SWAP memory, d = 5, 7, 9, fixed budget of 50,000 patterns × 2 shots per point (`figures/envelope_bp.py`) |
+| `envelope_bp` | 12 | Envelope-BP and its ablations, Envelope-Matching, Envelope-MLE (`mle/`) | exploratory comparison of Envelope-BP with Envelope-Matching on Mid-SWAP memory, d = 5, 7, 9, fixed budget of 50,000 patterns × 2 shots per point (`figures/envelope_bp.py`) |
 
 **Envelope-Matching weights.** The Envelope-Matching configs (`near_threshold/envelope_matching`,
 `large_distance`, `medium_error_rate/matching`, `small_error_rate/matching`) read their weights
@@ -177,15 +188,15 @@ configs, including the MILP campaigns, keep their original config hashes. The tw
 them with `atomloss gen --force specs/envelope_bp.toml`. The `relay` and `mle` studies use
 no tuned weights.
 
-The result files of the paper run are committed in `results/`, so `figures/*.py` plot right after
-a clone (they read `results/`, or `--results-root DIR`). Their resume ledgers and other run
-sidecars are not committed; `atomloss batch` on a fresh clone therefore reports every config as
-done and reruns nothing.
+The earlier study’s result files are committed in `results/`. Its figure scripts read
+those files directly. Run new campaigns with a separate `--results-root DIR` to keep
+the archived results intact.
 
 ## Documentation
 
 | Document | Content |
 |---|---|
+| [docs/belief-matching.md](docs/belief-matching.md) | Reproduce BMPE, Independent-Prior, three-weight Envelope-Matching and the MILP comparisons |
 | [docs/config-reference.md](docs/config-reference.md) | Every section and field of the `atomloss/1` config format and of the `atomloss.spec/1` experiment specs |
 | [docs/results-format.md](docs/results-format.md) | Result files (`atomloss.result/1`), the estimators and their formulas, ledger, per-shot files, seeds and reproducibility |
 | [docs/cli.md](docs/cli.md) | Every `atomloss` command, with exact usage text and examples |
@@ -199,7 +210,7 @@ src/atomloss/
   config/       atomloss/1 schema (frozen dataclasses), strict loader, hashes, atomloss.spec/1 generator
   circuits/     surface-code loss circuits: variants as data, experiments, noise/loss emitter, viewers
   loss/         loss model tables, fast sampler, per-pattern regeneration, reference sampler
-  decoders/     the five paper decoders and Envelope-BP, Gurobi backend, DEM/row/pattern builders,
+  decoders/     BP, matching and MILP decoders, Gurobi backend, DEM/row/pattern builders,
                 prep cache, tuning
   sim/          seeds, loop plan and stopping rule, scheduler, fork pool, watchdog, batch planning
   results/      atomloss.result/1 schema, estimators, resume ledger, merge, provenance
@@ -212,8 +223,10 @@ configs/
 specs/          campaign specs (atomloss.spec/1) and tables/ (exact p grids, weight-tuning points,
                 Envelope-Matching weights)
 results/        result files mirroring configs/ (JSON committed; ledgers and sidecars not in git)
-figures/        one script per paper figure
-tools/          regression-fixture generator (make_fixtures.py), sampler benchmark
+benchmarks/     paired counts, solver checks and sweep data for Belief-Matching
+patches/        optional PyMatching patch and build instructions
+figures/        figure scripts for the earlier campaigns
+tools/          numerical analysis, regression fixtures and sampler benchmarks
 tests/          unit/, golden/, statistical/, integration/ and fixtures/
 docs/           user documentation
 notebooks/      tutorials: 01_quickstart, 02_circuits_and_loss, 03_analysis

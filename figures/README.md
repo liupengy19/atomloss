@@ -1,6 +1,7 @@
 # Paper figures
 
-One script per paper figure, table or group of quoted numbers. Each script reads result files
+For the BMPE paper, see the [Belief-Matching reproduction guide](../docs/belief-matching.md).
+This directory covers the earlier simulation campaigns. Each script reads result files
 through `atomloss.analysis` and `atomloss.plotting` and writes its figures together with a CSV of
 the plotted numbers (the table view of the figure) to `--out` (default `figures/out/`, ignored by
 git).
@@ -57,7 +58,7 @@ from `atomloss plot KIND --results GLOB ...`.
 | Solver timeouts: the re-decoding under two Gurobi settings (time-limit hits, logical failures, changed corrections) | `solver_sensitivity.py` | `solver_sensitivity.csv`, `solver_sensitivity.tex` |
 | Threshold crossing of Envelope-MLE on Mid-SWAP at η = 1, d = 5, 7, 9 | `collapse.py` (= `atomloss plot collapse`) | `collapse_envelope_mle_mid_swap_p0.0_l1.0`, `collapse.csv` |
 | Not a paper figure: effective distance of the order/boundary settings of the cube across d and η | `configuration_panels.py` | `configuration_panels_all_loss`, `configuration_panels_relative_distance`, `configuration_panels.csv` |
-| Not a paper item: Envelope-BP (not a decoder of the paper) against Envelope-Matching on Mid-SWAP memory at d = 5, 7, 9 (campaign `envelope_bp`): LER and paired ratios, the ablations, the relay / Z-graph / Envelope-MLE studies, decoding times | `envelope_bp.py` | `envelope_bp_ler`, `envelope_bp_ratio`, `envelope_bp_ratios.csv`, `envelope_bp_ablation.md`, `envelope_bp_studies.md`, `envelope_bp_runtime.md` |
+| Exploratory comparison of Envelope-BP against Envelope-Matching on Mid-SWAP memory at d = 5, 7, 9 (campaign `envelope_bp`): LER and paired ratios, the ablations, the relay / Z-graph / Envelope-MLE studies, decoding times | `envelope_bp.py` | `envelope_bp_ler`, `envelope_bp_ratio`, `envelope_bp_ratios.csv`, `envelope_bp_ablation.md`, `envelope_bp_studies.md`, `envelope_bp_runtime.md` |
 
 `best_hyperparams.py` is skipped while the weights table is empty: the table is filled by
 `atomloss tune --table` (see `specs/README.md`). The other scripts need the runs of the campaigns
@@ -74,7 +75,7 @@ and no script here. Circuit diagrams and other schematic figures are not simulat
 - **Names and styling** (`atomloss.plotting.names`): paper names (Envelope-MLE, Average-MLE,
   Envelope-Matching, Marginal-Matching, Naive Matching; Swap, Mid-SWAP, Meteor, Meteor-Swap,
   Toric Mid-SWAP, Rotated). Colour = decoder, the same in every figure (blue, red, green, plum,
-  grey, and teal for Envelope-BP, which is not a paper decoder; checked for colour-vision
+  grey, and teal for Envelope-BP, checked for colour-vision
   deficiencies, with a solid line for the MILP decoders and a dashed one for the matching
   decoders as a second channel), marker = code; figures of a single
   decoder colour the codes instead (Mid-SWAP blue, Swap red, Rotated green) and the envelope

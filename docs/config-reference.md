@@ -418,7 +418,11 @@ heralds. Only the common fields. The MILP decoders use the same predictor as the
 
 ### `envelope_bp` (Envelope-BP)
 
-Not one of the paper's decoders. Belief propagation on the undecomposed loss-free DEM of the
+The [BMPE study](belief-matching.md) sets `kernel = "fast"`, `schedule = "layered"`,
+`iterations = 5` and `average_from = 1`. The Independent-Prior control also sets
+`exactly_one = false`.
+
+Envelope-BP runs belief propagation on the undecomposed loss-free DEM of the
 decoder's detectors (all of them by default), with one *exactly-one* factor per heralded
 measurement: the atom was lost at exactly one of the measurement's candidate loss events, or the
 herald is wrong. Events whose envelope rows are equal form one class; a class's prior is the

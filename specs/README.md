@@ -21,11 +21,14 @@ its spec generates.
 
 ## Campaigns
 
-Each spec generates the configs of one campaign of the paper. `figures/README.md` lists the figure
-script of every paper item; each script's docstring names the campaigns it reads.
+For the BMPE paper, use [belief_matching.toml](belief_matching.toml).
+The [reproduction guide](../docs/belief-matching.md) lists each study’s distances,
+sample sizes and controls. The [figure scripts](../figures/README.md) cover the
+earlier campaigns.
 
 | Spec | Configs | Decoders per config | Output layout |
 |---|---|---|---|
+| `belief_matching` | 33 | combined per study (1–4) | `{study}/{circuit}/{composition}` |
 | `medium_error_rate` | 107 | combined per family (1–2) | `{family}/{variant}/{composition}[_d9]` |
 | `near_threshold` | 242 | one | `{decoder}/{variant}/{composition}[_d9]` |
 | `small_error_rate` | 103 | combined per family (1–2) | `{family}/{variant}/{composition}[_d9,_d11]` |
@@ -40,9 +43,9 @@ script of every paper item; each script's docstring names the campaigns it reads
 | `envelope_bp` | 12 | combined per study (2–12) | `{study}/{composition}` |
 
 `envelope_matching_tuning` holds the weight searches, which `atomloss tune` runs instead of
-`atomloss batch` (see [Envelope-Matching weights](#envelope-matching-weights)). `envelope_bp` is
-not a paper campaign (see [below](#envelope-bp)). Four campaigns answer single questions of the
-paper:
+`atomloss batch` (see [Envelope-Matching weights](#envelope-matching-weights)). The exploratory
+[`envelope_bp`](#envelope-bp) campaign uses its own seed, inference schedule and EM weights.
+Four earlier campaigns isolate individual choices.
 
 - `configuration_cube`: Envelope-MLE and Average-MLE at pure loss, p = 0.02, d = 9 and 11, on the
   four memory schedules (Swap, Mid-SWAP, Meteor, Meteor-Swap).
@@ -101,7 +104,7 @@ share physics points.
 
 ### Envelope-BP
 
-`envelope_bp` compares Envelope-BP (`type = "envelope_bp"`, a decoder that is not in the paper)
+`envelope_bp` compares Envelope-BP (`type = "envelope_bp"`, seed 48)
 with Envelope-Matching on Mid-SWAP memory with alternating orders: compositions `p0.0_l1.0`,
 `p0.2_l0.8` and `p0.5_l0.5` at p = 0.02, 0.0131 and 0.008 (one p each), 3d rounds, and a fixed
 budget per point of 50,000 loss patterns × 2 shots (`shots_per_pattern = 2`, `min_errors = 0`,
