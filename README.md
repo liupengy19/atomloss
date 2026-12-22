@@ -314,3 +314,9 @@ and of `docs/`. A code block runs when the line before it is `<!-- runnable -->`
 added, as in `<!-- runnable: gurobi -->` (the long example sessions of `docs/cli.md` and
 `docs/results-format.md` are marked `slow`). The same file also checks that the command usage text
 in `docs/cli.md` and the field tables in `docs/config-reference.md` match the code.
+
+## License
+
+atomloss is released under the [MIT License](LICENSE).
+Upstream PyMatching code in the [optional patch](patches/pymatching/)
+retains its [Apache License 2.0](patches/pymatching/LICENSE).
