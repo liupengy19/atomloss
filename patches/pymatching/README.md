@@ -29,6 +29,16 @@ The project environment stays on stock PyMatching. Use `"$py"` or
 `uv sync` against that environment can restore the locked wheel.
 Set `ATOMLOSS_PYMATCHING_IN_PLACE=0` to force graph reconstruction.
 
+Check the selected backend from the Python environment you intend to benchmark.
+
+<!-- runnable -->
+```python
+import pymatching
+from atomloss.decoders.envelope_bp.matcher import in_place_available
+
+print(pymatching.__version__, "in-place" if in_place_available() else "rebuild")
+```
+
 ## Compare the two paths
 
 Choose an idle CPU available to the process. The example uses CPU 4.
@@ -36,13 +46,15 @@ Choose an idle CPU available to the process. The example uses CPU 4.
 ```bash
 export OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1 NUMBA_NUM_THREADS=1
 py=scratch/venv-inplace/bin/python
-taskset -c 4 "$py" tools/time_belief_matching.py configs/belief_matching/fixed/memory/p0.0_l1.0.toml --d 9 --decoder compare
+taskset -c 4 "$py" tools/time_belief_matching.py configs/belief_matching/fixed/memory/p0.0_l1.0.toml \
+    --d 9 --decoder compare --comparison-csv scratch/memory-d9.csv
 ```
 
 The timing program alternates which path runs first, checks all predictions
 against the batch decoder and the other path, and verifies that the in-place
 session used one graph. Speedup is the median rebuild time divided by the median
 in-place time for the full BMPE decoder. Timing includes BP and matching.
+The optional CSV stores the individual run means and both medians.
 
 ## API and scope
 

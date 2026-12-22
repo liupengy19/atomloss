@@ -33,10 +33,10 @@ from atomloss.decoders.base import ShotInputs, Status, shot_inputs
 from atomloss.decoders.problem import LossProblem
 from atomloss.loss import LossSampler
 from atomloss.results.io import load_result, shots_dir
-from atomloss.results.schema import PointResult
+from atomloss.results.schema import PairStats, PointResult, pair_key
 from atomloss.sim.plan import LoopSchedule
 from atomloss.sim.seeds import RNG_LAYOUT, block_seed
-from atomloss.sim.shots import shots_file
+from atomloss.sim.shots import pairs_of, shots_file
 
 if TYPE_CHECKING:
     from atomloss.decoders.envelope_mle import PreparedEnvelopeMLE
@@ -143,11 +143,25 @@ class Run:
             truth.size != stats.shots
             or per_pattern.sum() != stats.errors
             or per_pattern @ per_pattern != stats.sum_sq
+            or np.count_nonzero(codes == Status.HARD_TIMEOUT) != stats.hard_timeouts
             or np.count_nonzero(codes) != stats.solver_timeouts + stats.hard_timeouts
+            or stats.unmatched
+            or stats.flag_no_candidate
             or not np.isin(codes, [Status.OK, *LIMITS]).all()
         ):
             raise ValueError(f"inconsistent shot data or unexpected decoder status for {label}")
         return truth, dec, codes
+
+    def check_pairs(self, truth: np.ndarray, predictions: dict[str, np.ndarray]) -> None:
+        """Verify discordances and cross moments on the original, pre-retry shots."""
+        labels = [k for k in self.cfg.decoders if k in predictions]
+        failed = {k: (predictions[k] != truth).T.ravel() for k in labels}
+        for left, right in pairs_of(labels):
+            stats = PairStats()
+            stats.add_chunk(failed[left], failed[right], 2)
+            name = pair_key(left, right)
+            if stats != self.result.paired.get(name):
+                raise ValueError(f"inconsistent paired statistics for {name}")
 
 
 # The parent constructs the model once. Each worker opens its own solver environment.
@@ -248,7 +262,9 @@ def retry(run: Run, truth: np.ndarray, pred: np.ndarray, codes: np.ndarray, work
             jobs.append((len(inputs), k))
             targets.append((start + index % n, index // n))
         inputs.append(chosen)
-    with get_context("fork").Pool(min(workers, len(jobs)), _init_worker, (model, inputs)) as pool:
+    # A caller may already have a Gurobi environment and its background threads.
+    # Spawn clean interpreters so workers never inherit solver locks.
+    with get_context("spawn").Pool(min(workers, len(jobs)), _init_worker, (model, inputs)) as pool:
         for key, bit in zip(targets, pool.imap(_solve, jobs), strict=True):
             pred[key] = bit
         # Give the worker finalizers a chance to release the solver environments.
@@ -273,6 +289,7 @@ def replay(run: Run, other: Run, comparator: str, workers: int) -> dict[str, str
     obs_c, c, sc = run.read_bits("em_pub")
     if sa.any() or sc.any() or not np.array_equal(truth, obs_b) or not np.array_equal(truth, obs_c):
         raise ValueError("reference status or observable mismatch")
+    run.check_pairs(truth, {"ebp_rt_av1": a, LABELS[comparator]: b, "em_pub": c})
     if sb.any():
         if comparator != "milp" or workers < 1:
             raise ValueError("unresolved shots. Use --retry for MILP timeouts")

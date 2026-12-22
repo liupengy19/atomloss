@@ -20,7 +20,7 @@ from replay_belief_matching import CONFIGS, read_loop
 from atomloss.analysis.per_round import per_round_rate
 from atomloss.config import Config, Point, config_from_dict, config_hash, load_config
 from atomloss.results.io import load_result, shots_dir
-from atomloss.results.schema import PointResult
+from atomloss.results.schema import PairStats, PointResult, pair_key
 from atomloss.sim.plan import LoopSchedule
 from atomloss.sim.seeds import RNG_LAYOUT
 
@@ -52,6 +52,7 @@ def native_loops(index: int, cfg: Config, pt: PointResult, directory: Path) -> l
         raise ValueError(f"incomplete sweep point {index}")
     schedule = LoopSchedule(cfg.stopping, 2, cfg.sampling.block_patterns)
     totals = np.zeros((2, 3), dtype=np.int64)
+    paired = PairStats()
     tags = cfg.meta.tags
     rows = []
     for k, shots in enumerate(pt.loop_shots):
@@ -60,14 +61,19 @@ def native_loops(index: int, cfg: Config, pt: PointResult, directory: Path) -> l
             raise ValueError(f"unexpected sample size at point {index}, loop {k}")
         active = [pt.decoders[label].shots > plan.shots_before for label in labels]
         counts = np.zeros((2, plan.patterns), dtype=np.int64)
+        failures = []
         for j, label in enumerate(labels):
             if not active[j]:
                 continue
             truth, pred, status = read_loop(directory, cfg, pt, label, k, plan.block_sizes())
             if status.any():
                 raise ValueError(f"unexpected decoder status at point {index}, loop {k}")
-            counts[j] = (truth != pred).sum(axis=1)
+            failed = truth != pred
+            failures.append(failed.T.ravel())
+            counts[j] = failed.sum(axis=1)
             totals[j] += [shots, counts[j].sum(), counts[j] @ counts[j]]
+        if all(active):
+            paired.add_chunk(failures[0], failures[1], 2)
         hist = np.bincount(3 * counts[0] + counts[1], minlength=9)
         rows.append(
             {
@@ -87,6 +93,8 @@ def native_loops(index: int, cfg: Config, pt: PointResult, directory: Path) -> l
         stats = pt.decoders[label]
         if total.tolist() != [stats.shots, stats.errors, stats.sum_sq]:
             raise ValueError(f"shot data disagree with {label} statistics at point {index}")
+    if paired != pt.paired.get(pair_key(*labels)):
+        raise ValueError(f"inconsistent paired statistics at point {index}")
     return rows
 
 

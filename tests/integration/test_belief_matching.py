@@ -101,6 +101,15 @@ def test_replay_with_both_cnot_controls(tmp_path: Path) -> None:
     (sidecar,) = shots_dir(path).glob("*.npz")
     with np.load(sidecar) as z:
         values = dict(z)
+    # Move IP errors to different patterns without changing any marginal moments.
+    label = "pred_ebp_or_rt_av1"
+    truth = np.unpackbits(values["obs"][1], bitorder="little")
+    failed = truth ^ np.unpackbits(values[label], bitorder="little")
+    shifted = np.roll(failed.reshape(2, 64), 1, axis=1).ravel()
+    np.savez(sidecar, **{**values, label: np.packbits(truth ^ shifted, bitorder="little")})
+    failure = subprocess.run([*base, "ip"], capture_output=True, text=True)
+    assert failure.returncode and "paired statistics" in failure.stderr and not failure.stdout
+
     values["pattern"] = values["pattern"][::-1]
     np.savez(sidecar, **values)
     failure = subprocess.run([*base, "ip"], capture_output=True, text=True)
@@ -132,6 +141,8 @@ def test_milp_replay_on_both_replicas(
 def test_timing_checks_both_decoders(tmp_path: Path, decoder: str) -> None:
     if decoder == "compare" and not hasattr(pymatching.Matching, "set_edge_weights"):
         pytest.skip("requires tools/build_pymatching.py")
+    report = tmp_path / "timings" / "patch.csv"
+    options = ["--comparison-csv", str(report)] if decoder == "compare" else []
     output = subprocess.check_output(
         [
             sys.executable,
@@ -147,6 +158,7 @@ def test_timing_checks_both_decoders(tmp_path: Path, decoder: str) -> None:
             "50",
             "--repeat",
             "2",
+            *options,
         ],
         cwd=tmp_path,
         env={**os.environ, "ATOMLOSS_PYMATCHING_IN_PLACE": "1"},
@@ -156,6 +168,12 @@ def test_timing_checks_both_decoders(tmp_path: Path, decoder: str) -> None:
     if decoder == "compare":
         assert len(lines) == 1
         assert all(k in lines[0] for k in ["rebuild", "in-place", "ms/shot", "speedup"])
+        with report.open(newline="") as f:
+            (row,) = csv.DictReader(f)
+        assert row["repeat"] == "2" and row["pymatching"] == pymatching.__version__
+        assert float(row["speedup"]) == pytest.approx(
+            float(row["rebuild_ms_shot"]) / float(row["inplace_ms_shot"])
+        )
         return
     assert [s.split()[0] for s in lines] == ["bmpe", "em"]
     assert all("ms/shot" in s and "ms/round" in s for s in lines)

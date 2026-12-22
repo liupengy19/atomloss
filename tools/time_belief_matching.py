@@ -9,6 +9,7 @@ for comparable measurements. The output identifies the matching backend.
 from __future__ import annotations
 
 import argparse
+import csv
 import gc
 import statistics
 import time
@@ -18,7 +19,7 @@ import numpy as np
 import pymatching
 
 from atomloss.circuits import build_circuit
-from atomloss.config import EnvelopeBPConfig, EnvelopeMatchingConfig, load_config
+from atomloss.config import Config, EnvelopeBPConfig, EnvelopeMatchingConfig, Point, load_config
 from atomloss.decoders import envelope_bp, envelope_matching
 from atomloss.decoders.base import shot_inputs
 from atomloss.decoders.envelope_bp.matcher import in_place_available
@@ -26,6 +27,8 @@ from atomloss.decoders.marginal_matching import ReweightedMatchingSession
 from atomloss.decoders.problem import LossProblem
 from atomloss.loss import LossSampler
 from atomloss.loss.batch import ShotBatch
+
+DEVELOPMENT_SEED = 21
 
 
 def measure(
@@ -105,6 +108,35 @@ def compare_backends(
         inplace.close()
 
 
+def comparison_row(
+    cfg: Config,
+    pt: Point,
+    warmup: int,
+    shots: int,
+    rebuild_ms: list[float],
+    inplace_ms: list[float],
+) -> dict[str, str | int | float]:
+    """One backend_timings.csv row, including the individual run means."""
+    baseline, patched = statistics.median(rebuild_ms), statistics.median(inplace_ms)
+    row: dict[str, str | int | float] = {
+        "circuit": str(cfg.meta.tags["circuit"]),
+        "d": pt.d,
+        "eta": float(cfg.meta.tags["loss_share"]),
+        "p": pt.p,
+        "pymatching": pymatching.__version__,
+        "seed": DEVELOPMENT_SEED,
+        "warmup": warmup,
+        "shots": shots,
+        "repeat": len(rebuild_ms),
+        "rebuild_ms_shot": baseline,
+        "inplace_ms_shot": patched,
+        "speedup": baseline / patched,
+    }
+    for label, times in [("rebuild", rebuild_ms), ("inplace", inplace_ms)]:
+        row.update({f"{label}_{j}": ms for j, ms in enumerate(times, 1)})
+    return row
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("config", type=Path)
@@ -118,7 +150,10 @@ def main() -> None:
     p.add_argument("--shots", type=int, default=1000)
     p.add_argument("--warmup", type=int, default=100)
     p.add_argument("--repeat", type=int, default=3)
+    p.add_argument("--comparison-csv", type=Path, help="save the BMPE backend comparison and runs")
     args = p.parse_args()
+    if args.comparison_csv and args.decoder != "compare":
+        p.error("--comparison-csv requires --decoder compare")
     if args.decoder == "compare" and not in_place_available():
         p.error("compare needs in-place matching enabled. See patches/pymatching/README.md")
     if args.repeat < 1 or args.shots < 1 or args.warmup < 0 or args.shots + args.warmup > 1100:
@@ -130,7 +165,7 @@ def main() -> None:
         p.error("distance outside the config")
     (pt,) = (pt for pt in cfg.points() if pt.d == args.d)
     bundle = build_circuit(cfg.circuit_spec(), pt.d, pt.noise)
-    batch = LossSampler(bundle.circuit, pt.noise.herald_flip).sample(550, 2, 21)
+    batch = LossSampler(bundle.circuit, pt.noise.herald_flip).sample(550, 2, DEVELOPMENT_SEED)
     selected = "bmpe" if args.decoder == "compare" else args.decoder
     for name, label in [("bmpe", "ebp_rt_av1"), ("em", "em_pub")]:
         if selected not in ("both", name):
@@ -144,10 +179,17 @@ def main() -> None:
                 rebuild_ms, inplace_ms = compare_backends(
                     prepared, batch, args.warmup, args.shots, args.repeat
                 )
-                baseline, patched = statistics.median(rebuild_ms), statistics.median(inplace_ms)
+                row = comparison_row(cfg, pt, args.warmup, args.shots, rebuild_ms, inplace_ms)
+                if args.comparison_csv:
+                    args.comparison_csv.parent.mkdir(parents=True, exist_ok=True)
+                    with args.comparison_csv.open("w", newline="") as f:
+                        writer = csv.DictWriter(f, fieldnames=list(row), lineterminator="\n")
+                        writer.writeheader()
+                        writer.writerow(row)
                 print(
                     f"bmpe d={args.d} p={pt.p:g} pymatching={pymatching.__version__} "
-                    f"rebuild {baseline:.5f} ms/shot in-place {patched:.5f} ms/shot speedup {baseline / patched:.3f}x"
+                    f"rebuild {row['rebuild_ms_shot']:.5f} ms/shot "
+                    f"in-place {row['inplace_ms_shot']:.5f} ms/shot speedup {row['speedup']:.3f}x"
                 )
                 return
             session = prepared.open()
