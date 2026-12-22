@@ -38,6 +38,7 @@ FIXED_WEIGHTS = {"envelope_matching_default"}  # Envelope-Matching labels with w
 
 def test_one_spec_per_campaign() -> None:
     assert [p.stem for p in SPECS] == [
+        "belief_matching",
         "configuration_cube",
         "distance_scaling",
         "envelope_ablation",
