@@ -13,6 +13,7 @@ import math
 import sys
 from dataclasses import dataclass, replace
 from multiprocessing import get_context
+from multiprocessing.util import Finalize
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -39,6 +40,7 @@ from atomloss.sim.shots import shots_file
 
 if TYPE_CHECKING:
     from atomloss.decoders.envelope_mle import PreparedEnvelopeMLE
+    from atomloss.decoders.gurobi import MilpSolution, ParityMilp
 
 CONFIGS = Path(__file__).resolve().parents[1] / "configs" / "belief_matching"
 LABELS = {
@@ -48,6 +50,36 @@ LABELS = {
     "milp": "envelope_mle",
 }
 LIMITS = (Status.TIMEOUT_INCUMBENT, Status.TIMEOUT_NO_INCUMBENT, Status.HARD_TIMEOUT)
+
+
+def read_loop(
+    directory: Path,
+    cfg: Config,
+    point: PointResult,
+    label: str,
+    loop: int,
+    sizes: tuple[int, ...],
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Read both replicas of one decoder in loss-pattern order."""
+    obs_index = int(cfg.meta.tags["circuit"] == "transversal")
+    obs, pred, status = [], [], []
+    for b, n in enumerate(sizes):
+        path = shots_file(directory, point.d, point.p_index, loop, b)
+        with np.load(path, allow_pickle=False) as z:
+            first = b * cfg.sampling.block_patterns
+            if (
+                int(z["m"]) != 2
+                or int(z["n_patterns"]) != n
+                or int(z["obs_index_" + label]) != obs_index
+                or not np.array_equal(z["pattern"], np.tile(np.arange(first, first + n), 2))
+            ):
+                raise ValueError(f"unexpected shot layout in {path}")
+            for bits, key in [(obs, z["obs"][obs_index]), (pred, z["pred_" + label])]:
+                if key.shape != ((2 * n + 7) // 8,):
+                    raise ValueError(f"invalid packed bits in {path}")
+                bits.append(np.unpackbits(key, bitorder="little", count=2 * n).reshape(2, n).T)
+            status.append(z["status_" + label].reshape(2, n).T)
+    return np.concatenate(obs), np.concatenate(pred), np.concatenate(status)
 
 
 @dataclass
@@ -104,25 +136,7 @@ class Run:
     def read_bits(self, label: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         if label not in self.result.decoders or label not in self.cfg.decoders:
             raise ValueError(f"result lacks decoder {label}. Check --comparator and --other")
-        obs_index = int(self.cfg.meta.tags["circuit"] == "transversal")
-        obs, pred, status = [], [], []
-        for b, n in enumerate(self.sizes):
-            path = shots_file(self.directory, self.point.d, 0, 0, b)
-            with np.load(path, allow_pickle=False) as z:
-                first = b * self.cfg.sampling.block_patterns
-                if (
-                    int(z["m"]) != 2
-                    or int(z["n_patterns"]) != n
-                    or int(z["obs_index_" + label]) != obs_index
-                    or not np.array_equal(z["pattern"], np.tile(np.arange(first, first + n), 2))
-                ):
-                    raise ValueError(f"unexpected shot layout in {path}")
-                for bits, key in [(obs, z["obs"][obs_index]), (pred, z["pred_" + label])]:
-                    if key.shape != ((2 * n + 7) // 8,):
-                        raise ValueError(f"invalid packed bits in {path}")
-                    bits.append(np.unpackbits(key, bitorder="little", count=2 * n).reshape(2, n).T)
-                status.append(z["status_" + label].reshape(2, n).T)
-        truth, dec, codes = (np.concatenate(chunks) for chunks in (obs, pred, status))
+        truth, dec, codes = read_loop(self.directory, self.cfg, self.result, label, 0, self.sizes)
         stats = self.result.decoders[label]
         per_pattern = (truth != dec).sum(axis=1)
         if (
@@ -142,9 +156,37 @@ _inputs: list[ShotInputs]
 
 
 def _init_worker(prepared: PreparedEnvelopeMLE, inputs: list[ShotInputs]) -> None:
+    from atomloss.decoders.gurobi import close_env
+
     global _prepared, _inputs
     _prepared = prepared
     _inputs = inputs
+    Finalize(None, close_env, exitpriority=10)
+
+
+def check_witness(milp: ParityMilp, sol: MilpSolution) -> None:
+    """Verify the rounded solution independently of the solver's status and bound."""
+    if sol.x is None or sol.y is None or sol.prediction is None:
+        raise RuntimeError("missing MILP incumbent")
+    x = sol.x.astype(np.int64)
+    y = sol.y.astype(np.int64)
+    syndrome = np.asarray(milp.a_x @ x).ravel()
+    flips = int(milp.o_x @ x)
+    objective = float(milp.c @ x)
+    if milp.a_y is not None:
+        if milp.group_ptr is None or milp.o_y is None or milp.w is None:
+            raise RuntimeError("incomplete loss model")
+        if not np.all(np.add.reduceat(y, milp.group_ptr[:-1]) == 1):
+            raise RuntimeError("loss candidates violate the one-hot constraints")
+        syndrome += np.asarray(milp.a_y @ y).ravel()
+        flips += int(milp.o_y @ y)
+        objective += float(milp.w @ y)
+    if not np.array_equal(syndrome & 1, milp.syndrome):
+        raise RuntimeError("MILP parity mismatch")
+    if bool(flips & 1) != sol.prediction:
+        raise RuntimeError("MILP logical observable mismatch")
+    if not abs(objective - sol.objective) < 1e-7:
+        raise RuntimeError("MILP objective mismatch")
 
 
 def _solve(index: tuple[int, int]) -> bool:
@@ -168,6 +210,7 @@ def _solve(index: tuple[int, int]) -> bool:
             or not -2e-5 <= gap <= params.mip_gap * abs(sol.objective) + 2e-5
         ):
             raise RuntimeError("uncertified retry")
+        check_witness(milp, sol)
         return bool(sol.prediction)
     raise RuntimeError("a retry exhausted both limits. No aggregate was written")
 
@@ -208,6 +251,9 @@ def retry(run: Run, truth: np.ndarray, pred: np.ndarray, codes: np.ndarray, work
     with get_context("fork").Pool(min(workers, len(jobs)), _init_worker, (model, inputs)) as pool:
         for key, bit in zip(targets, pool.imap(_solve, jobs), strict=True):
             pred[key] = bit
+        # Give the worker finalizers a chance to release the solver environments.
+        pool.close()
+        pool.join()
     print(f"Resolved {len(jobs)} timeouts at the original 1% gap.", file=sys.stderr)
 
 

@@ -17,8 +17,8 @@ from atomloss.results.io import load_result, shots_dir
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def small_run(tmp_path: Path, study: str) -> Path:
-    rel = Path("belief_matching", study, "transversal", "p0.2_l0.8.toml")
+def cnot_run(tmp_path: Path, study: str, composition: str, *options: str) -> Path:
+    rel = Path("belief_matching", study, "transversal", composition + ".toml")
     subprocess.run(
         [
             sys.executable,
@@ -28,8 +28,7 @@ def small_run(tmp_path: Path, study: str) -> Path:
             str(ROOT / "configs" / rel),
             "--points",
             "d=3",
-            "--max-shots",
-            "128",
+            *options,
             "--workers",
             "1",
             "--configs-root",
@@ -43,6 +42,38 @@ def small_run(tmp_path: Path, study: str) -> Path:
         capture_output=True,
     )
     return tmp_path / rel.with_suffix(".json")
+
+
+def small_run(tmp_path: Path, study: str) -> Path:
+    return cnot_run(tmp_path, study, "p0.2_l0.8", "--max-shots", "128")
+
+
+@pytest.mark.slow
+def test_native_sweep_preserves_independent_stopping(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.syspath_prepend(str(ROOT / "tools"))
+    tool = importlib.import_module("sweep_belief_matching")
+    cnot_run(tmp_path, "tail", "p0.0_l1.0", "p=2")
+    # Use one real grid point. The last loop contains BMPE shots only.
+    (point,) = [
+        row
+        for row in tool.sweep_grid()
+        if row[0].parts[-3:] == ("tail", "transversal", "p0.0_l1.0.toml")
+        and row[2].d == 3
+        and row[2].p_index == 2
+    ]
+    monkeypatch.setattr(tool, "sweep_grid", lambda: iter([point]))
+    actual = tool.recover(tmp_path)
+    with (tool.DATA / "sweep_loops.csv").open(newline="") as f:
+        expected = [
+            {**r, "index": "0"}
+            for r in csv.DictReader(f)
+            if (r["circuit"], r["part"], r["d"], r["eta"], r["p"])
+            == ("transversal", "tail", "3", "1.0", "0.012")
+        ]
+    assert len(actual) == 4 and not actual[-1]["em_active"] and actual[-1]["bmpe_active"]
+    assert [{k: str(v) for k, v in r.items()} for r in actual] == expected
 
 
 def test_replay_with_both_cnot_controls(tmp_path: Path) -> None:
