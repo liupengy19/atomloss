@@ -1,10 +1,21 @@
 # atomloss
 
 atomloss simulates quantum error correction with atom loss on neutral-atom surface codes. It is
-built on [stim](https://github.com/quantumlib/Stim) and runs the simulations behind the figures
-and tables of the paper (see [Reproducing the paper](#reproducing-the-paper)).
+built on [Stim](https://github.com/quantumlib/Stim).
 
-It has four parts:
+For **Belief-Matching with Pauli Envelopes for Atom-Loss Decoding on Surface Codes**,
+start with the [reproduction guide](docs/belief-matching.md), the
+[experiment configurations](configs/belief_matching/) and the
+[per-point data](benchmarks/belief_matching/). The core dependencies support
+BMPE and its matching baselines through distance 13 on memory and transversal
+CNOT. Only new MILP solves require Gurobi. The
+[optional PyMatching patch](#optional-pymatching-patch) accelerates BMPE
+by updating edge weights and observable flips in place.
+
+The [earlier simulation campaigns](#reproducing-the-paper) have their own results,
+figure scripts and Envelope-Matching weight searches.
+
+The simulator has four parts.
 
 - **Circuits.** Memory, transversal-CNOT and teleportation experiments on the shuttling schedules
   Rotated, Swap, Mid-SWAP, Meteor, Meteor-Swap and Toric Mid-SWAP. Pauli noise and atom loss are
@@ -12,15 +23,16 @@ It has four parts:
   and its loss is heralded at that measurement.
 - **Sampling.** A fast loss sampler runs one stim frame simulation for all shots and keeps the
   loss state as bit masks.
-- **Decoding.** Five decoders, named as in the paper:
+- **Decoding.** Six decoder families share a common interface.
 
   | Decoder | Config `type` | How it decodes | Needs |
   |---|---|---|---|
   | Envelope-MLE | `envelope_mle` | Joint MILP over the Pauli errors and the loss patterns that each heralded measurement's envelope can produce. The envelope is `"pauli"` (Pauli Envelope) or `"remove_gates"` (Remove Gates). | Gurobi |
   | Average-MLE | `average_mle` | Minimum-weight MILP on the detector error model averaged over the candidate loss events of each heralded measurement. | Gurobi |
-  | Envelope-Matching | `envelope_matching` | Matching with envelope edges reweighted by two tuned weights (w_time, w_space) per distance. | — |
+  | Envelope-Matching | `envelope_matching` | Matching with configurable time-like and space-like weights. The Belief-Matching campaign sets the measurement’s own flip weight to zero. | — |
   | Marginal-Matching | `marginal_matching` | Matching with the marginal loss edges of each heralded measurement. | — |
   | Naive Matching | `naive_matching` | Loss-unaware matching on the loss-free model (the baseline). | — |
+  | Envelope-BP | `envelope_bp` | Belief propagation on the detector error model followed by matching with posterior weights. BMPE uses one exactly-one factor per heralded measurement. Independent-Prior disables this constraint. | — |
 
 - **Running and analysis.** Runs are resumable and parallel on one machine. Every block of shots
   has its own seed, so results do not depend on the number of workers, on how the work is split
@@ -42,7 +54,7 @@ uv run atomloss --help
 
 | Extra | Installs | Needed for |
 |---|---|---|
-| (core) | numpy, scipy, stim, pymatching, tomli-w | circuits, sampling, the matching decoders, runs, analysis |
+| (core) | numpy, scipy, stim, pymatching, numba, tomli-w | circuits, sampling, the matching decoders and Envelope-BP (numba kernels), runs, analysis |
 | `gurobi` | gurobipy | Envelope-MLE and Average-MLE |
 | `plot` | matplotlib, scienceplots | `atomloss plot` and `figures/` |
 | `notebook` | ipykernel, ipywidgets | Jupyter notebooks |
@@ -51,6 +63,56 @@ The MILP decoders also need a working Gurobi license, which gurobipy finds the u
 example through `GRB_LICENSE_FILE`). Without one, run configs that use only the matching
 decoders; [docs/cli.md](docs/cli.md#atomloss-run) has an example. On a machine without network
 access, use `uv sync --offline` and `uv run --offline` once the uv cache holds the wheels.
+
+## Belief-Matching experiments
+
+To inspect the paper's results without a solver license, run these commands
+from the repository root. The first reads the paired BMPE and MILP results
+through d = 13 for memory and d = 11 for CNOT. The second prints the
+Independent-Prior CNOT entries as whole-circuit error percentages.
+
+<!-- runnable -->
+```bash
+uv run --locked python tools/belief_matching.py --comparator milp --pooled
+uv run --locked python tools/belief_matching.py --circuit transversal --comparator ip --d 11 13 --block
+```
+
+The [reproduction guide](docs/belief-matching.md) explains how to simulate a
+point, replay saved shots, recover the error-rate sweeps and measure decoding
+time. The [benchmark notes](benchmarks/belief_matching/README.md) describe
+the paired counts, uncertainty estimates and timing data.
+
+### Optional PyMatching patch
+
+The default installation uses PyMatching 2.4.0 and rebuilds the matching
+graph for each active syndrome. The [patch](patches/pymatching/pymatching-2.4.0.patch)
+adds `Matching.set_edge_weights(weights, observables)` so BMPE can reuse a
+single-observable graph. Both paths use the same decoder settings.
+
+On Linux with Git and a C++20 compiler, build the wheel and install it in a
+separate environment. The last command checks the installation and exercises
+the graph updates against freshly built graphs.
+
+```bash
+uv run --script tools/build_pymatching.py
+UV_PROJECT_ENVIRONMENT=scratch/venv-inplace uv sync --locked
+py=scratch/venv-inplace/bin/python
+uv pip install --python "$py" --no-deps --reinstall scratch/wheels/pymatching-2.4.0+atomloss.1-*.whl
+"$py" -c 'import pymatching as pm; assert hasattr(pm.Matching, "set_edge_weights"); print(pm.__version__)'
+"$py" -m pytest -n0 -q tests/unit/test_pymatching_patch.py tests/unit/test_envelope_bp_matcher.py
+```
+
+Use `"$py"` or `scratch/venv-inplace/bin/atomloss` directly for the patched
+build. Set `ATOMLOSS_PYMATCHING_IN_PLACE=0` to force graph reconstruction.
+See [the build and timing guide](patches/pymatching/README.md) for the API
+limits and a command to compare predictions and runtimes on identical shots.
+
+In the [24-point comparison](benchmarks/belief_matching/backend_timings.csv),
+both paths agreed on every prediction. The median speedup for the full BMPE
+decoder was **1.41× on memory** and **1.29× on CNOT**. This patch reimplements
+the interface used by an earlier local build. The
+[archived BMPE timings](benchmarks/belief_matching/timings.csv) come from that
+earlier build.
 
 ## Quickstart (5 minutes)
 
@@ -121,9 +183,10 @@ Next steps:
 
 ## Reproducing the paper
 
-Every simulation figure and table of the paper, except the correlated-loss figure (no campaign
-here produces it; see [figures/README.md](figures/README.md#paper-items)), is computed from the
-results of one or more *campaigns*. A campaign goes from spec to figure in four steps:
+For the **Belief-Matching** experiments, see [the guide](docs/belief-matching.md).
+The following instructions cover the earlier decoder study. Its simulation figures
+and tables use the campaigns below, with the exception of the
+[correlated-loss figure](figures/README.md#paper-items).
 
 1. **Spec.** `specs/<campaign>.toml` (`atomloss.spec/1`) declares the campaign: its axes
    (variant, Pauli/loss composition, decoder, ...), seeds, stopping and decoder settings. The
@@ -157,6 +220,7 @@ uv run python figures/threshold_vs_composition.py                     # reads re
 | `envelope_ablation` | 2 | Envelope-MLE with both envelopes | Pauli envelope against removing the gates of lost atoms |
 | `solver_sensitivity` | 4 | Envelope-MLE with a 60 s and a 300 s time limit | how the solver time limit changes the corrections |
 | `envelope_matching_tuning` | 66 | Envelope-Matching, untuned | the Envelope-Matching weight searches, run by `atomloss tune` (not by `batch`) |
+| `envelope_bp` | 12 | Envelope-BP and its ablations, Envelope-Matching, Envelope-MLE (`mle/`) | exploratory comparison of Envelope-BP with Envelope-Matching on Mid-SWAP memory, d = 5, 7, 9, fixed budget of 50,000 patterns × 2 shots per point (`figures/envelope_bp.py`) |
 
 **Envelope-Matching weights.** The Envelope-Matching configs (`near_threshold/envelope_matching`,
 `large_distance`, `medium_error_rate/matching`, `small_error_rate/matching`) read their weights
@@ -170,18 +234,20 @@ To tune them again:
 4. run those configs with `atomloss batch`.
 
 [specs/README.md](specs/README.md#envelope-matching-weights) has the exact commands. All other
-configs, the MILP ones in particular, do not depend on the weights: changing the weights changes
-only the `config_hash` of the Envelope-Matching configs, so the other results stay current.
+configs, including the MILP campaigns, keep their original config hashes. The two studies
+`envelope_bp/main` and `envelope_bp/z_graph` also read the table. If you retune, regenerate
+them with `atomloss gen --force specs/envelope_bp.toml`. The `relay` and `mle` studies use
+no tuned weights.
 
-The result files of the paper run are committed in `results/`, so `figures/*.py` plot right after
-a clone (they read `results/`, or `--results-root DIR`). Their resume ledgers and other run
-sidecars are not committed; `atomloss batch` on a fresh clone therefore reports every config as
-done and reruns nothing.
+The earlier study’s result files are committed in `results/`. Its figure scripts read
+those files directly. Run new campaigns with a separate `--results-root DIR` to keep
+the archived results intact.
 
 ## Documentation
 
 | Document | Content |
 |---|---|
+| [docs/belief-matching.md](docs/belief-matching.md) | Reproduce BMPE, Independent-Prior, three-weight Envelope-Matching and the MILP comparisons |
 | [docs/config-reference.md](docs/config-reference.md) | Every section and field of the `atomloss/1` config format and of the `atomloss.spec/1` experiment specs |
 | [docs/results-format.md](docs/results-format.md) | Result files (`atomloss.result/1`), the estimators and their formulas, ledger, per-shot files, seeds and reproducibility |
 | [docs/cli.md](docs/cli.md) | Every `atomloss` command, with exact usage text and examples |
@@ -195,7 +261,8 @@ src/atomloss/
   config/       atomloss/1 schema (frozen dataclasses), strict loader, hashes, atomloss.spec/1 generator
   circuits/     surface-code loss circuits: variants as data, experiments, noise/loss emitter, viewers
   loss/         loss model tables, fast sampler, per-pattern regeneration, reference sampler
-  decoders/     the five decoders, Gurobi backend, DEM/row/pattern builders, prep cache, tuning
+  decoders/     BP, matching and MILP decoders, Gurobi backend, DEM/row/pattern builders,
+                prep cache, tuning
   sim/          seeds, loop plan and stopping rule, scheduler, fork pool, watchdog, batch planning
   results/      atomloss.result/1 schema, estimators, resume ledger, merge, provenance
   analysis/     tidy dataset, per-round rates, fits, thresholds, distance scaling, comparisons
@@ -207,8 +274,10 @@ configs/
 specs/          campaign specs (atomloss.spec/1) and tables/ (exact p grids, weight-tuning points,
                 Envelope-Matching weights)
 results/        result files mirroring configs/ (JSON committed; ledgers and sidecars not in git)
-figures/        one script per paper figure
-tools/          regression-fixture generator (make_fixtures.py), sampler benchmark
+benchmarks/     paired counts, solver checks and sweep data for Belief-Matching
+patches/        optional PyMatching patch and build instructions
+figures/        figure scripts for the earlier campaigns
+tools/          numerical analysis, regression fixtures and sampler benchmarks
 tests/          unit/, golden/, statistical/, integration/ and fixtures/
 docs/           user documentation
 notebooks/      tutorials: 01_quickstart, 02_circuits_and_loss, 03_analysis
@@ -245,3 +314,9 @@ and of `docs/`. A code block runs when the line before it is `<!-- runnable -->`
 added, as in `<!-- runnable: gurobi -->` (the long example sessions of `docs/cli.md` and
 `docs/results-format.md` are marked `slow`). The same file also checks that the command usage text
 in `docs/cli.md` and the field tables in `docs/config-reference.md` match the code.
+
+## License
+
+atomloss is released under the [MIT License](LICENSE).
+Upstream PyMatching code in the [optional patch](patches/pymatching/)
+retains its [Apache License 2.0](patches/pymatching/LICENSE).

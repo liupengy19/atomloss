@@ -1098,6 +1098,8 @@ class _ConfigRun:
             self.fail_decoder(run, label, error)
         sampling = self.cfg.sampling
         syndromes = self.shots_dir if self.cfg.runtime.save_syndromes else None
+        # The true loss patterns do not change the sampled bits (the sampler only copies them).
+        true_patterns = any(getattr(p, "needs_loss_patterns", False) for p in decoders.values())
         run.ctx = PointContext(
             pid=run.pid,
             d=pt.d,
@@ -1113,6 +1115,7 @@ class _ConfigRun:
             obs_index=obs_index,
             kinds=dict(run.kinds),
             syndromes=syndromes,
+            loss_patterns=true_patterns,
         )
         log.info(
             "point d=%d p=%g: prepared %s in %.2f s",

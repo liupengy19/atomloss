@@ -19,6 +19,7 @@ def test_decoder_names_and_colours_are_fixed() -> None:
         "envelope_matching": "Envelope-Matching",
         "marginal_matching": "Marginal-Matching",
         "naive_matching": "Naive Matching",
+        "envelope_bp": "Envelope-BP",
     }
     assert names.DECODER_COLORS == {
         "envelope_mle": "#2a78d6",
@@ -26,11 +27,13 @@ def test_decoder_names_and_colours_are_fixed() -> None:
         "envelope_matching": "#008300",
         "marginal_matching": "#7d286e",
         "naive_matching": "#6f6e69",
+        "envelope_bp": "#0aa5a5",
     }
     assert set(names.DECODER_ORDER) == {t.value for t in DecoderType}
     assert set(names.DECODER_LINESTYLES) == set(names.DISTANCE_CMAPS) == set(names.DECODER_ORDER)
     assert names.decoder_color("unknown") == names.decoder_color(None)
     assert names.decoder_linestyle("marginal_matching") == "--"
+    assert names.decoder_linestyle("envelope_bp") == "-."
 
 
 def test_decoder_name() -> None:

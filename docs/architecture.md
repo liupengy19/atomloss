@@ -10,7 +10,7 @@ to a figure. The details live in the module docstrings.
 | `atomloss.config` | stdlib | `atomloss/1` schema as frozen dataclasses, strict loader, hashes, point expansion, `atomloss.spec/1` campaign generator | `schema`, `decoders`, `enums`, `loader`, `hashing`, `expand`, `spec` |
 | `atomloss.circuits` | stim | surface-code loss circuits: patch layout, CNOT orders, variants as data, logical experiments, physical schedule, noise and loss emitter, detector/observable tags, viewers | `build`, `bundle`, `layout`, `orders`, `variants`, `experiments`, `schedule`, `emit`, `tags`, `visualize` |
 | `atomloss.loss` | numpy, stim | loss model tables (CSR), exact per-pattern regeneration, the fast sampler, the reference sampler (tests), `ShotBatch` | `model`, `regen`, `sampler`, `reference`, `batch`, `patterns` |
-| `atomloss.decoders` | scipy, pymatching, gurobipy (lazily) | the five decoders, their shared DEM / envelope-row / pattern builders, the Gurobi backend, the preparation cache, weight tuning | `problem`, `dem`, `rows`, `patterns`, `gurobi`, `envelope_mle`, `average_mle`, `envelope_matching`, `marginal_matching`, `naive_matching`, `cache`, `registry`, `tune`, `base` |
+| `atomloss.decoders` | scipy, pymatching, numba, gurobipy (lazily) | BP, matching and MILP decoders, their shared DEM / envelope-row / pattern builders, the Gurobi backend, the preparation cache, weight tuning | `problem`, `dem`, `rows`, `patterns`, `gurobi`, `envelope_mle`, `average_mle`, `envelope_matching`, `marginal_matching`, `naive_matching`, `envelope_bp` (package: `instance`, `build`, `bp`, `merged`, `fastbp`, `xz`, `zgraph`, `matcher`), `cache`, `registry`, `tune`, `base` |
 | `atomloss.sim` | numpy, stim | seeds, loop plan and stopping rule, scheduler and fork pool, worker, watchdog, batch planning, cost estimates | `seeds`, `plan`, `engine`, `pool`, `worker`, `watchdog`, `tasks`, `shots`, `batch`, `estimate`, `progress` |
 | `atomloss.results` | stdlib (numpy on use) | `atomloss.result/1` schema, estimators, atomic I/O, resume ledger, merge, provenance | `schema`, `stats`, `io`, `ledger`, `merge`, `provenance` |
 | `atomloss.analysis` | numpy, scipy | tidy dataset over result files, per-round rates, fits, effective distance, thresholds, distance scaling, comparisons, timeouts, tables | `dataset`, `per_round`, `fits`, `effective_distance`, `threshold`, `distance_scaling`, `compare`, `timeouts`, `table` |
@@ -20,7 +20,7 @@ to a figure. The details live in the module docstrings.
 
 The light packages (`config`, `results`, the CLI top level) never import numpy-heavy or
 solver code at module level. A ruff rule (TID253) bans module-level imports of matplotlib,
-gurobipy, pymatching and scipy.optimize outside `decoders/`, `analysis/` and `plotting/`. So
+gurobipy, pymatching, numba and scipy.optimize outside `decoders/`, `analysis/` and `plotting/`. So
 loading a config never needs a Gurobi license, and `atomloss --help` takes about 0.1 s.
 
 ## Data flow
@@ -198,12 +198,59 @@ The decoders:
 |---|---|---|
 | Envelope-MLE | loss-free Pauli DEM with weights ln((1−p)/p); envelope rows; per measurement the distinct XOR patterns of its candidate events' rows, weighted −ln(P/ΣP) | parity MILP with one one-hot group per heralded measurement |
 | Average-MLE | per event the Remove Gates DEM (keeping the `X_ERROR(0.5)` of lost measurements); per measurement the probability-weighted average over its candidate events; the union edge table | vectorised combination p = (1 − Π(1 − 2pᵢ))/2 of the heralded measurements' mechanisms, then a min-weight MILP |
-| Envelope-Matching | loss-free matching graph; per measurement the graph-like envelope edges with their multiplicities, classed time-like or space-like | heralded measurements merge their edges (weight w_time or w_space × scale × mean base weight) into the graph, then PyMatching |
+| Envelope-Matching | loss-free matching graph; per measurement the graph-like envelope edges with their multiplicities, classed time-like or space-like (and, with `zero_own_flip`, the measurement's own flip edge) | heralded measurements merge their edges (weight w_time or w_space × scale × mean base weight; 0 on the own flip edge with `zero_own_flip`) into the graph, then PyMatching |
 | Marginal-Matching | per measurement the marginal-loss edges from one tagged DEM pass (conditional marginals along the atom's path; only shuttling swaps move a loss, refill ends it) | merge the heralded measurements' edges (independent rule, in log space), then PyMatching; shots with the same heralds share one graph |
 | Naive Matching | PyMatching graph of the decomposed loss-free DEM | `decode_batch` |
+| Envelope-BP ([BMPE settings](belief-matching.md)) | undecomposed loss-free DEM of all detectors; per measurement its loss classes (candidate events with equal envelope rows) and their priors; the merged Tanner graph and its projection onto the Z graph | sum-product BP with one exactly-one factor per heralded measurement, then PyMatching on the Z detectors with the posterior weights |
 
 `atomloss tune` fits Envelope-Matching's (w_time, w_space) by Nelder–Mead on fixed shots from a
 reserved seed stream.
+
+**Envelope-BP** (`atomloss.decoders.envelope_bp`). Envelope-Matching inserts the envelope rows of
+every candidate loss event of a heralded measurement as independent edges, an OR relaxation;
+Envelope-MLE solves the joint problem exactly with a MILP. Envelope-BP keeps the exact model
+inside belief propagation:
+
+- *Classes.* The candidate events of a measurement whose envelopes give the same rows form one
+  class. Its prior is the probability that the atom was first lost at one of its events,
+  `Σ p_k Π_{j<k} (1 − p_j)` along the atom's path, times `1 − herald_flip`; a null class (no rows)
+  with `herald_flip · Π (1 − p_k)` covers wrong heralds. Given the class, its rows are fair coins.
+- *Factor graph.* Binary variables are the mechanisms of the undecomposed loss-free DEM of all
+  detectors (hyperedges, e.g. Y errors, stay one mechanism), the checks are the detectors. Every
+  heralded measurement adds one *exactly-one* mixture factor over its rows,
+  `Ψ(f) = Σ_c π_c Π_g φ_cg(f_g)`; the class is summed out inside the factor, so its messages are
+  exact (O(classes × rows)) and never push a row towards "flipped".
+- *Merged variables.* Every row coincides with a mechanism (or gets a zero-prior one), and the
+  variable of a mechanism is the XOR of its Pauli error and the rows attached to it, resolved
+  with the box-plus. Separate row variables would close a 4-cycle per row.
+- *BeliefMatching.* After `iterations` flooding iterations (numba kernels), every variable's
+  posterior `q` is projected onto the graph of the Z detectors, and PyMatching decodes the Z
+  syndrome with weights `−ln q`; parallel posteriors of one edge combine as independent flips
+  (XOR), or are added as in the original BeliefMatching (`parallel_merge = "sum"`). The X-type
+  detectors thus contribute the `Z_ERROR(1/2)` half of
+  the envelope and the Y correlations, which a Z-only matching decoder cannot use. The weights
+  come from one Numba pass (`matcher.pair_weights`) shared by `zgraph.PairTable` and
+  `matcher.PairMatcher`. Each session keeps one PyMatching graph of the projection and, when the
+  installed PyMatching has [`Matching.set_edge_weights`](../patches/pymatching/), updates
+  the integer edge weights and observable flips in place. The stock build and
+  `ATOMLOSS_PYMATCHING_IN_PLACE=0` build a new graph for each active shot. The timing
+  tool checks both paths on identical inputs.
+- *Fast kernel* (`kernel = "fast"`, `fastbp`). The same messages with check-major storage,
+  sum-product checks in the ratio domain `exp(−LLR)` (no transcendental per edge; a cancellation-
+  free recursion for the box-plus), min-sum checks in the LLR domain, linear-domain factors, an
+  incremental early-stop test and a preallocated per-session workspace; about 5x the reference's
+  speed for the same sum-product flooding BP, and more accurate near the ±30 clip. It adds a
+  layered (serial) schedule and a max-product exclusivity factor (`schedule`, `factor_rule`);
+  the reference kernel (`bp.run_bp_merged`) stays the default. Both kernels support
+  `average_from`, and the readout after BP (BeliefMatching) is the same for both.
+- *Modes and ablations.* OR envelopes (`exactly_one = false`), factors and a prior for
+  unheralded losses, damping, min-sum, relay legs (memory BP with random per-variable memory
+  strengths, the converged solution of least exact joint cost), BP on the Z detectors only, a
+  class search scored by class-conditioned matching, prior marginals, and an oracle with the true
+  loss classes (the only decoder that reads the sampled loss patterns; the engine then samples with
+  `return_patterns=True`, which leaves every sampled bit unchanged).
+- *Accuracy option.* `average_from` matches on the posteriors averaged over the late
+  iterations.
 
 ## Engine
 

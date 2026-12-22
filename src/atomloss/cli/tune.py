@@ -9,19 +9,22 @@ from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from atomloss.config.schema import LOG_LEVELS
 
 if TYPE_CHECKING:
     from atomloss.config import Config, Point
-    from atomloss.decoders.tune import TuneResult, ValuesPlan
+    from atomloss.decoders.tune import NelderMead, TuneResult, ValuesPlan
 
 EXIT_OK = 0
 EXIT_FAILED = 2
 EXIT_CONFIG = 3
 DEFAULT_SHOTS = 20_000  # = atomloss.decoders.tune.DEFAULT_SHOTS (kept here: light import)
 DEFAULT_MAXFEV = 100
+DEFAULT_START = (0.1, 0.5)  # = NelderMead().x0
+DEFAULT_STEP = (0.1, 0.1)  # = atomloss.decoders.tune.DEFAULT_STEP (NelderMead() = around(x0))
+DEFAULT_BOUNDS = (0.0, 0.8)  # = NelderMead().bounds
 MAX_WORKERS = 32  # = atomloss.decoders.tune.MAX_WORKERS
 POLL_SECONDS = 0.2  # how often the --jobs runner checks its processes
 
@@ -34,9 +37,11 @@ def add_parser(
         help="Tune Envelope-Matching weights (w_time, w_space) per distance",
         description=(
             "For every selected point (d, p) of a config, sample a fixed set of shots once and "
-            "run Nelder-Mead over (w_time, w_space) of the Envelope-Matching decoder LABEL (start "
-            "(0.1, 0.5), bounds [0, 0.8], at most --maxfev evaluations), minimising its logical "
-            "error rate on those shots; a point without loss is evaluated once at the start "
+            "run Nelder-Mead over (w_time, w_space) of the Envelope-Matching decoder LABEL "
+            "(--start, --step, --bounds, at most --maxfev evaluations), minimising its logical "
+            "error rate on those shots. An optional grid prescan (--grid-time, --grid-space) is "
+            "evaluated on the same shots first; its best point (or the start, if better) then "
+            "starts Nelder-Mead. A point without loss is evaluated once at the start "
             "and gives no weights (they change nothing there). The tuning shots come from a "
             "stream that runs never use. The weights of a distance are the median of the best "
             "weights over its searched p. INPUT is a config, a glob, a directory or a manifest "
@@ -89,7 +94,44 @@ def add_parser(
         type=int,
         default=DEFAULT_MAXFEV,
         metavar="N",
-        help=f"maximum objective evaluations per point (default: {DEFAULT_MAXFEV})",
+        help="maximum Nelder-Mead objective evaluations per point (a grid prescan comes on top; "
+        f"default: {DEFAULT_MAXFEV})",
+    )
+    p.add_argument(
+        "--start",
+        type=float,
+        nargs=2,
+        metavar=("W_TIME", "W_SPACE"),
+        help=f"start point of the search (default: {DEFAULT_START[0]} {DEFAULT_START[1]})",
+    )
+    p.add_argument(
+        "--step",
+        type=float,
+        nargs=2,
+        metavar=("D_TIME", "D_SPACE"),
+        help="initial simplex: the start and the start moved by D_TIME in w_time and by D_SPACE "
+        "in w_space (a step past a bound goes the other way; default: "
+        f"{DEFAULT_STEP[0]} {DEFAULT_STEP[1]})",
+    )
+    p.add_argument(
+        "--bounds",
+        type=float,
+        nargs=2,
+        metavar=("LO", "HI"),
+        help=f"bounds of both weights (default: {DEFAULT_BOUNDS[0]:g} {DEFAULT_BOUNDS[1]:g})",
+    )
+    p.add_argument(
+        "--grid-time",
+        type=_floats,
+        metavar="W,...",
+        help="grid prescan: w_time values (with --grid-space: their grid; alone: at the start's "
+        "w_space); default: no prescan",
+    )
+    p.add_argument(
+        "--grid-space",
+        type=_floats,
+        metavar="W,...",
+        help="grid prescan: w_space values (alone: at the start's w_time)",
     )
     out = p.add_mutually_exclusive_group()
     out.add_argument(
@@ -156,6 +198,35 @@ def add_parser(
     )
     p.add_argument("--log-level", choices=LOG_LEVELS, default="INFO", help="default: INFO")
     return p
+
+
+def _floats(text: str) -> tuple[float, ...]:
+    """A comma-separated list of numbers (argparse type)."""
+    try:
+        values = tuple(float(v) for v in text.split(",") if v.strip())
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            f"expected numbers separated by commas, got {text!r}"
+        ) from None
+    if not values:
+        raise argparse.ArgumentTypeError(f"expected at least one number, got {text!r}")
+    return values
+
+
+def _method(args: argparse.Namespace) -> NelderMead:
+    """The optimiser of the options (``NelderMead()`` with defaults); ValueError if invalid."""
+    from atomloss.decoders.tune import NelderMead
+
+    kw: dict[str, Any] = {"maxfev": args.maxfev}
+    if args.bounds is not None:
+        kw["bounds"] = (args.bounds[0], args.bounds[1])
+    x0 = DEFAULT_START if args.start is None else (args.start[0], args.start[1])
+    if args.grid_time or args.grid_space:
+        kw["grid"] = (args.grid_time or (x0[0],), args.grid_space or (x0[1],))
+    if args.start is None and args.step is None:
+        return NelderMead(**kw)
+    step = DEFAULT_STEP if args.step is None else (args.step[0], args.step[1])
+    return NelderMead.around(x0, step, **kw)
 
 
 @dataclass(frozen=True, slots=True)
@@ -231,6 +302,7 @@ def _check_options(args: argparse.Namespace) -> list[str]:
         from atomloss.sim.pool import resolve_workers
 
         resolve_workers(args.workers)
+    _method(args)
     return keys
 
 
@@ -243,7 +315,6 @@ def _plan(
     from atomloss.config import ConfigError, EnvelopeMatchingConfig, load_config
     from atomloss.decoders.tune import (
         WEIGHTS_SCHEMA,
-        NelderMead,
         ValuesPlan,
         plan_values,
         read_output,
@@ -252,7 +323,7 @@ def _plan(
     from atomloss.results.io import ResultPathWarning, result_path
     from atomloss.sim.plan import PointSelection
 
-    method = NelderMead(maxfev=args.maxfev)
+    method = _method(args)
     configs_root = args.configs_root or Path("configs")
     label = args.decoder
     jobs: list[_Job] = []
@@ -365,7 +436,6 @@ def _tune_here(job: _Job, args: argparse.Namespace) -> int:
 
     from atomloss.decoders.cache import PrepCache
     from atomloss.decoders.tune import (
-        NelderMead,
         PointTuning,
         TuneResult,
         dump_values,
@@ -375,7 +445,7 @@ def _tune_here(job: _Job, args: argparse.Namespace) -> int:
     from atomloss.util.atomic import write_text_atomic
 
     cfg, label, values = job.cfg, args.decoder, job.values
-    method = NelderMead(maxfev=args.maxfev)
+    method = _method(args)
     seed = cfg.sampling.seed if args.seed is None else args.seed
     order = {(pt.d, pt.p_index): i for i, pt in enumerate(cfg.points())}
     # The values file holds the selection and the file's tuned points outside it.
@@ -485,6 +555,14 @@ def _command(job: _Job, args: argparse.Namespace, workers: str) -> list[str]:
     command = [sys.executable, "-m", "atomloss", "tune", str(job.path), "--decoder", args.decoder]
     command += ["--values-out", str(job.values), "--workers", workers]
     command += ["--shots", str(args.shots), "--maxfev", str(args.maxfev)]
+    for option in ("start", "step", "bounds", "grid_time", "grid_space"):
+        values = getattr(args, option)
+        if values is not None:  # repr: the same floats in the child
+            flag = "--" + option.replace("_", "-")
+            if option.startswith("grid"):
+                command += [flag, ",".join(map(repr, values))]
+            else:
+                command += [flag, *map(repr, values)]
     if args.seed is not None:
         command += ["--seed", str(args.seed)]
     if args.points:

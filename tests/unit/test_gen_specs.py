@@ -31,14 +31,18 @@ SEARCH = {  # campaign spec -> the envelope_matching_tuning search it reads
     "large_distance": "large_distance",
     "medium_error_rate": "large_distance",
     "small_error_rate": "large_distance",
+    "envelope_bp": "large_distance",
 }
+FIXED_WEIGHTS = {"envelope_matching_default"}  # Envelope-Matching labels with weights in the spec
 
 
 def test_one_spec_per_campaign() -> None:
     assert [p.stem for p in SPECS] == [
+        "belief_matching",
         "configuration_cube",
         "distance_scaling",
         "envelope_ablation",
+        "envelope_bp",
         "envelope_matching_tuning",
         "large_distance",
         "medium_error_rate",
@@ -94,7 +98,7 @@ def test_campaigns_read_the_tuned_weights(tmp_path: Path) -> None:
         decoders = 0
         for rel, cfg in expand(load_spec(specs / f"{name}.toml")):
             for label, dec in cfg.decoders.items():
-                if not isinstance(dec, EnvelopeMatchingConfig):
+                if not isinstance(dec, EnvelopeMatchingConfig) or label in FIXED_WEIGHTS:
                     continue
                 decoders += 1
                 where = f"{rel} [decoders.{label}]"

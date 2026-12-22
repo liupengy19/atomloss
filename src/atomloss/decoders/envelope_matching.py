@@ -17,6 +17,12 @@ edge gets the value of its own class. ``(w_time, w_space)`` come from ``cfg.weig
 (tuned with ``atomloss tune``; a distance without weights uses the defaults (0.1, 0.5), with a
 warning).
 
+With ``zero_own_flip`` (the published rule's third class), the envelope edge of ``m`` that is
+``m``'s own measurement flip (the detectors whose definition contains ``m`` and the observable
+if it contains ``m``, each by parity; ``own_flip_mask``) gets weight 0 instead: the bit of a lost
+atom's measurement is random. Measurements without such an edge (e.g. X-type ancillas on the Z
+graph) are unchanged.
+
 Rows become graphlike edges as follows: rows with one or two detectors are kept (rows without
 detectors cannot be matched and are dropped); a row with more than two detectors is split by
 patch ``(px, py)`` when it does not flip the observable and every patch part has at most two
@@ -38,6 +44,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
 import numpy as np
+import stim
 
 from atomloss.config.enums import Envelope
 from atomloss.config.schema import parse_tag
@@ -49,6 +56,7 @@ from atomloss.decoders.marginal_matching import (
 )
 from atomloss.decoders.naive_matching import NaiveFallback
 from atomloss.decoders.rows import EventRows
+from atomloss.loss.model import flat_instructions
 
 if TYPE_CHECKING:
     from atomloss.config.decoders import EnvelopeMatchingConfig
@@ -61,6 +69,8 @@ __all__ = [
     "PreparedEnvelopeMatching",
     "envelope_edges",
     "graphlike_parts",
+    "measurement_flips",
+    "own_flip_mask",
     "prepare",
 ]
 
@@ -165,6 +175,50 @@ def envelope_edges(problem: LossProblem, rows: EventRows) -> EnvelopeEdges:
     )
 
 
+def measurement_flips(problem: LossProblem) -> list[Edge]:
+    """(detectors, observable) that a flip of each measurement of ``problem`` flips: the
+    problem's detectors and observable ``obs_index`` whose definitions contain it an odd number
+    of times."""
+    num_meas = problem.num_measurements
+    dets: list[set[int]] = [set() for _ in range(num_meas)]
+    obs = [False] * num_meas
+    nm = nd = 0
+    for op in flat_instructions(problem.circuit.flattened()):
+        name = op.name
+        if name == "DETECTOR":
+            for t in op.targets_copy():
+                if t.is_measurement_record_target:
+                    dets[nm + t.value] ^= {nd}
+            nd += 1
+        elif name == "OBSERVABLE_INCLUDE":
+            if int(op.gate_args_copy()[0]) == problem.obs_index:
+                for t in op.targets_copy():
+                    if t.is_measurement_record_target:
+                        obs[nm + t.value] ^= True
+        elif stim.gate_data(name).produces_measurements:
+            nm += op.num_measurements
+    if nm != num_meas or nd != problem.num_detectors:
+        raise AssertionError(f"counted {nm} measurements / {nd} detectors in the circuit")
+    return [(tuple(sorted(d)), o) for d, o in zip(dets, obs, strict=True)]
+
+
+def own_flip_mask(problem: LossProblem, edges: EnvelopeEdges) -> np.ndarray:
+    """bool [K]: contribution k of measurement m is m's own measurement-flip edge
+    (``measurement_flips``; every contribution of m is a distinct edge, so at most one)."""
+    flips = measurement_flips(problem)
+    table = edges.table
+    sets = table.detector_sets()
+    ptr = table.meas_ptr.tolist()
+    mask = np.zeros(table.num_contributions, dtype=np.bool_)
+    for m, (own, own_obs) in enumerate(flips):
+        if not own:
+            continue
+        for k in range(ptr[m], ptr[m + 1]):
+            if sets[table.pair[k]] == own and bool(table.obs[k]) == own_obs:
+                mask[k] = True
+    return mask
+
+
 @dataclass(frozen=True, slots=True, eq=False)
 class PreparedEnvelopeMatching:
     view: ProblemView
@@ -172,6 +226,7 @@ class PreparedEnvelopeMatching:
     weights: tuple[float, float]  # (w_time, w_space) at the problem's distance
     scale: float
     fallback: NaiveFallback
+    own_flip: np.ndarray | None = None  # zero_own_flip: bool [K] contributions with weight 0
 
     @property
     def kind(self) -> Literal["matching"]:
@@ -182,7 +237,10 @@ class PreparedEnvelopeMatching:
         return dataclasses.replace(self, weights=(float(w_time), float(w_space)))
 
     def log_factors(self) -> np.ndarray:
-        return self.edges.log_factors(*self.weights, self.scale)
+        factors = self.edges.log_factors(*self.weights, self.scale)
+        if self.own_flip is not None:
+            factors[self.own_flip] = -np.inf  # weight 0: a fair coin
+        return factors
 
     def open(self) -> ReweightedMatchingSession:
         return ReweightedMatchingSession(
@@ -217,10 +275,12 @@ def prepare(
             cfg.weights_for(d),
         )
     rows = EventRows.build(problem, Envelope(cfg.envelope), map_fn=map_fn, cache=cache)
+    edges = envelope_edges(problem, rows)
     return PreparedEnvelopeMatching(
         view=problem.view,
-        edges=envelope_edges(problem, rows),
+        edges=edges,
         weights=cfg.weights_for(d),
         scale=cfg.scale,
         fallback=NaiveFallback.from_problem(problem),
+        own_flip=own_flip_mask(problem, edges) if cfg.zero_own_flip else None,
     )

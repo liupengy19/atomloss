@@ -1,0 +1,124 @@
+# Belief-Matching with Pauli Envelopes for Atom-Loss Decoding on Surface Codes.
+# All studies use the same seed and the same block layout at shared points.
+# The fixed study runs without Gurobi. The separate milp study covers all fixed
+# points except transversal CNOT at d = 13. See docs/belief-matching.md for retries.
+schema = "atomloss.spec/1"
+description = "Belief-Matching with Pauli Envelopes (specs/belief_matching.toml)"
+out = "configs/belief_matching/{study}/{circuit}/{composition}.toml"
+manifest = "configs/belief_matching/manifest.txt"
+combine_axes_into_decoders = ["decoder"]
+
+[tables]
+grids = "tables/belief_matching_grids.toml"
+
+[base]
+meta.tags.campaign = "belief_matching"
+code = { variant = "MIDSWAP", rounds_per_distance = 3, x_order = ["N0", "N3"], z_order = ["Z0", "Z3"] }
+sampling = { seed = 1001, shots_per_pattern = 2, block_patterns = 4096 }
+stopping = { min_errors = 0, min_loops = 1, first_loop_shots = 100000, growth = 1.0, max_loop_shots = 100000, max_shots = 100000 }
+sweep.p = { lookup = "grids", key = ["fixed", "{circuit}", "{composition}"] }
+runtime.save_shots = true
+
+[axes.circuit]
+memory = { sweep.distances = [5, 7, 9, 11, 13] }
+transversal = { code.experiment = "TRANSVERSAL_CNOT", code.bases = ["Z", "Z"], code.cnot_pairs = [[0, 1]], sweep.distances = [3, 5, 7, 9, 11, 13] }
+
+[axes.study]
+fixed = {}
+milp = {}
+unflagged = { sweep.distances = [5, 7, 9] }
+higher = { sweep.distances = [5, 7, 9] }
+higher_large = { sweep.distances = [11, 13], stopping = { first_loop_shots = 24576, max_loop_shots = 24576, max_shots = 24576 } }
+tail = { stopping = { min_errors = 500, min_loops = 1 } }
+near = { stopping = { min_errors = 1500, min_loops = 5 } }
+
+[axes.composition]
+type = "pauli_loss_mix"
+pauli = [0.0, 0.2, 0.5]
+
+[axes.decoder]
+bmpe = { decoders.ebp_rt_av1.type = "envelope_bp" }
+ip = { decoders.ebp_or_rt_av1 = { type = "envelope_bp", exactly_one = false } }
+z1 = { decoders.ebp_z1_rt_av1 = { type = "envelope_bp", detectors = ["Z_1"] } }
+uf = { decoders.ebp_rt_av1_uf = { type = "envelope_bp", unflagged_factors = true } }
+em = { decoders.em_pub = { type = "envelope_matching", zero_own_flip = true, scale = 1.0, weights = { lookup = "grids", key = "em_weights", per_distance = true } } }
+mle = { decoders.envelope_mle = { type = "envelope_mle", mip_gap = 0.01, time_limit = 60.0 } }
+
+# Restrict controls and the solver to their reported operating points.
+[[exclude]]
+circuit = ["transversal"]
+study = ["unflagged", "higher", "higher_large"]
+
+[[exclude]]
+circuit = ["memory"]
+decoder = ["z1"]
+
+[[exclude]]
+study = ["milp", "unflagged"]
+decoder = ["bmpe", "em"]
+
+[[exclude]]
+study = ["milp", "unflagged", "higher", "higher_large", "tail", "near"]
+decoder = ["ip", "z1"]
+
+[[exclude]]
+study = ["fixed", "milp", "higher", "higher_large", "tail", "near"]
+decoder = ["uf"]
+
+[[exclude]]
+study = ["fixed", "unflagged", "tail", "near"]
+decoder = ["mle"]
+
+# Effective BP, detector and observable settings.
+[[override]]
+when = { decoder = ["bmpe", "ip", "z1", "uf"] }
+set = { "decoders.*.kernel" = "fast", "decoders.*.schedule" = "layered", "decoders.*.iterations" = 5, "decoders.*.average_from" = 1 }
+
+[[override]]
+when = { circuit = ["memory"] }
+set = { "decoders.*.observable" = "Z_0" }
+
+[[override]]
+when = { circuit = ["transversal"] }
+set = { "decoders.*.observable" = "Z_1" }
+
+[[override]]
+when = { circuit = ["transversal"], decoder = ["bmpe", "ip", "z1"] }
+set = { "decoders.*.matching_detectors" = ["Z_1"] }
+
+[[override]]
+when = { circuit = ["memory"], decoder = ["em"] }
+set = { "decoders.*.detectors" = ["Z_0"] }
+
+[[override]]
+when = { circuit = ["transversal"], decoder = ["em"] }
+set = { "decoders.*.detectors" = ["Z_1"] }
+
+# Distance ranges and sampling budgets.
+[[override]]
+when = { circuit = ["transversal"], study = ["milp"] }
+set = { "sweep.distances" = [3, 5, 7, 9, 11] }
+
+[[override]]
+when = { study = ["higher", "higher_large"] }
+set = { "sweep.p" = { lookup = "grids", key = ["higher", "{composition}"] } }
+
+[[override]]
+when = { study = ["tail", "near"] }
+set = { "sweep.p" = { lookup = "grids", key = ["{study}", "{circuit}", "{composition}"] }, "stopping.first_loop_shots" = 2000, "stopping.growth" = 1.5, "stopping.max_loop_shots" = 50000, "stopping.max_shots" = 1000000 }
+
+[[override]]
+when = { study = ["tail"], circuit = ["memory"] }
+set = { "sweep.distances" = [5, 7, 9] }
+
+[[override]]
+when = { study = ["near"], circuit = ["memory"] }
+set = { "sweep.distances" = [5, 7, 9, 11] }
+
+[[override]]
+when = { study = ["tail"], circuit = ["transversal"] }
+set = { "sweep.distances" = [3, 5, 7] }
+
+[[override]]
+when = { study = ["near"], circuit = ["transversal"] }
+set = { "sweep.distances" = [3, 5, 7, 9] }

@@ -53,7 +53,7 @@ import scipy.sparse as sp
 from atomloss.config.enums import Envelope
 from atomloss.decoders.dem import SparseDEM, logit_weights
 from atomloss.decoders.gurobi import MilpSession, ParityMilp, SolverParams
-from atomloss.decoders.naive_matching import NaiveFallback
+from atomloss.decoders.naive_matching import observable_fallback
 from atomloss.decoders.rows import EventRows
 
 if TYPE_CHECKING:
@@ -247,7 +247,7 @@ def average_measurement_dems(
 class PreparedAverageMLE:
     view: ProblemView
     params: SolverParams
-    fallback: Fallback  # naive matching (NaiveFallback)
+    fallback: Fallback  # naive matching (observable_fallback)
     dems: AveragedDems
 
     @property
@@ -301,6 +301,6 @@ def prepare(
     return PreparedAverageMLE(
         view=problem.view,
         params=SolverParams.from_config(cfg),
-        fallback=NaiveFallback.from_problem(problem),
+        fallback=observable_fallback(problem),
         dems=dems,
     )

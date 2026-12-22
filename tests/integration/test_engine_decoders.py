@@ -27,6 +27,17 @@ def cache_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path / "cache"
 
 
+def need_gurobi() -> None:
+    """Skip unless a Gurobi environment can start here (gurobipy and a license for this host),
+    checked in a subprocess as the engine does, so this process holds no Gurobi state."""
+    pytest.importorskip("gurobipy")
+    from atomloss.sim.engine import gurobi_unavailable
+
+    reason = gurobi_unavailable()
+    if reason is not None:
+        pytest.skip(f"Gurobi unavailable: {reason}")
+
+
 def naive_config():
     cfg = load_config(QUICK)
     naive = cfg.decoders["naive"]  # Z_0 detectors
@@ -90,7 +101,7 @@ def test_preparation_starts_no_gurobi_env_and_no_thread(cache_dir: Path) -> None
     """Workers are forked after preparation: the parent must not hold a Gurobi Env or a thread."""
     import threading
 
-    pytest.importorskip("gurobipy")
+    need_gurobi()
     from atomloss.decoders import gurobi
     from atomloss.sim.engine import RegistryPreparer
 
@@ -136,7 +147,7 @@ def test_pattern_limit_fails_only_that_decoder(tmp_path: Path, cache_dir: Path) 
     the limit is reached inside the MILP decoder's preparation, after its Gurobi check."""
     import warnings
 
-    pytest.importorskip("gurobipy")
+    need_gurobi()
     from atomloss.config import ConfigWarning
 
     with warnings.catch_warnings():

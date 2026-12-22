@@ -1,0 +1,72 @@
+schema = "atomloss/1"
+
+[meta]
+name = "p0.2_l0.8"
+description = "Belief-Matching with Pauli Envelopes (specs/belief_matching.toml)"
+tags = { campaign = "belief_matching", circuit = "transversal", study = "milp", composition = "p0.2_l0.8", pauli_share = 0.2, loss_share = 0.8 }
+
+[code]
+variant = "MIDSWAP"
+experiment = "TRANSVERSAL_CNOT"
+bases = ["Z", "Z"]
+rounds_per_distance = 3
+x_order = ["N0", "N3"]
+z_order = ["Z0", "Z3"]
+cnot_pairs = [[0, 1]]
+refill = "UPON_MEASUREMENT"
+
+[noise]
+reset = 0.2
+gate1 = 0.2
+gate2 = 0.2
+measure = 0.2
+idle_pauli = 0.2
+loss = 0.4
+idle_loss = 0.4
+herald_flip = 0.4
+
+[sweep]
+distances = [3, 5, 7, 9, 11]
+p = [0.0072]
+
+[sampling]
+seed = 1001
+shots_per_pattern = 2
+block_patterns = 4096
+patterns = { type = "BERNOULLI" }
+
+[stopping]
+min_errors = 0
+min_loops = 1
+first_loop_shots = 100000
+growth = 1.0
+max_loop_shots = 100000
+max_shots = 100000
+max_seconds = 0.0
+
+[ablation]
+loss_on_data = true
+loss_on_ancilla = true
+exclude_boundary_loss = []
+x_error_instead_of_depolarize = false
+noiseless_init = false
+noiseless_final_round = false
+pauli_free_sampling = false
+
+[decoders.envelope_mle]
+type = "envelope_mle"
+detectors = []
+observable = "Z_1"
+envelope = "pauli"
+time_limit = 60.0
+mip_gap = 0.01
+work_limit = 0.0
+hard_timeout = 0.0
+gurobi_params = {}
+
+[runtime]
+workers = 0
+chunk_seconds = 30.0
+save_shots = true
+save_syndromes = false
+log_level = "INFO"

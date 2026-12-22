@@ -114,7 +114,9 @@ def select_labels(cfg: Config, labels: Sequence[str] | None) -> tuple[str, ...]:
 def sample_blocks(
     sampler: LossSampler, cfg: Config, point: Point, shots: int, *, loop: int = 0
 ) -> list[ShotBatch]:
-    """``ceil(shots / m)`` patterns of loop ``loop`` of ``point``, in the run's RNG blocks."""
+    """``ceil(shots / m)`` patterns of loop ``loop`` of ``point``, in the run's RNG blocks, with
+    their true loss patterns (which Envelope-BP's oracle mode reads; the sampled bits are the
+    same without them)."""
     from atomloss.config.enums import PatternType
     from atomloss.loss.patterns import draw_patterns
     from atomloss.sim.seeds import block_seed, pattern_generator
@@ -130,7 +132,7 @@ def sample_blocks(
             rng = pattern_generator(sampling.seed, point.d, point.p, loop, b)
             forced = draw_patterns(sampler, n, rng, sampling.patterns)
         seed = block_seed(sampling.seed, point.d, point.p, loop, b)
-        out.append(sampler.sample(n, m, seed, forced=forced))
+        out.append(sampler.sample(n, m, seed, forced=forced, return_patterns=True))
     return out
 
 

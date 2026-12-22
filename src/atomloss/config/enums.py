@@ -77,6 +77,19 @@ class DecoderType(Enum):
     ENVELOPE_MATCHING = "envelope_matching"
     MARGINAL_MATCHING = "marginal_matching"
     NAIVE_MATCHING = "naive_matching"
+    ENVELOPE_BP = "envelope_bp"
+
+
+class EnvelopeBPMode(Enum):
+    """What Envelope-BP computes per shot (see ``atomloss.decoders.envelope_bp``)."""
+
+    BELIEF_MATCHING = "belief_matching"  # BP on the model of all detectors, then BeliefMatching
+    Z_BELIEF_MATCHING = "z_belief_matching"  # the same on the matching detectors only
+    RELAY = "relay"  # memory-BP legs; the converged solution of least exact cost
+    ICM = "icm"  # class search from the BP class argmax, scored by matching
+    PRIOR_ICM = "prior_icm"  # the same search from the prior argmax
+    PRIOR_MARGINAL = "prior_marginal"  # rows at their prior marginal, one matching
+    ORACLE = "oracle"  # the true loss classes (needs the sampled loss patterns)
 
 
 class PatternType(Enum):

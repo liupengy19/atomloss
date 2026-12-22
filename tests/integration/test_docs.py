@@ -1,6 +1,6 @@
 """Documentation tests: runnable examples, exact CLI usage text, field coverage and links.
 
-**Runnable examples.** A fenced ``bash`` or ``python`` block of ``README.md`` or ``docs/*.md``
+**Runnable examples.** A fenced ``bash`` or ``python`` block in one of ``DOCS``
 runs when the line before its opening fence (blank lines aside) is an HTML comment::
 
     <!-- runnable -->              default suite
@@ -47,16 +47,24 @@ from typing import Any
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-DOCS = (ROOT / "README.md", *sorted((ROOT / "docs").glob("*.md")))
-USER_DOCS = tuple(
-    ROOT / name
-    for name in (
-        "README.md",
-        "docs/architecture.md",
-        "docs/cli.md",
-        "docs/config-reference.md",
-        "docs/results-format.md",
+RELEASE_READMES = (
+    ROOT / "patches/pymatching/README.md",
+    ROOT / "benchmarks/belief_matching/README.md",
+)
+DOCS = (ROOT / "README.md", *sorted((ROOT / "docs").glob("*.md")), *RELEASE_READMES)
+USER_DOCS = (
+    tuple(
+        ROOT / name
+        for name in (
+            "README.md",
+            "docs/architecture.md",
+            "docs/belief-matching.md",
+            "docs/cli.md",
+            "docs/config-reference.md",
+            "docs/results-format.md",
+        )
     )
+    + RELEASE_READMES
 )
 CLI_DOC = ROOT / "docs" / "cli.md"
 MARKS = ("gurobi", "slow")
@@ -326,6 +334,15 @@ def test_runnable_examples(
     if "gurobi" in session.marks:
         request.getfixturevalue("gurobi_env")
     workspace, env = make_workspace(tmp_path)
+    if session.doc in (ROOT / "README.md", *RELEASE_READMES, ROOT / "docs/belief-matching.md"):
+        for rel in (
+            "configs/belief_matching",
+            "benchmarks/belief_matching",
+            "tools/belief_matching.py",
+            "tools/replay_belief_matching.py",
+            "tools/sweep_belief_matching.py",
+        ):
+            _copy(rel, workspace)
     for index, block in enumerate(session.blocks):
         run_block(block, index, workspace, env)
 

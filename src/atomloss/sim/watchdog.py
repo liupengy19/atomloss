@@ -11,7 +11,9 @@ result, so a task whose result is on its way is never mistaken for one not yet p
 
 Watchdog rule: a MILP shot (position >= 0 of a ``milp`` decoder) may run for its decoder's limit
 (``effective_hard_timeout`` plus a grace that lets the in-process Gurobi deadline fire first);
-anything else (sampling, opening sessions, matching decoders) gets the generous task limit.
+anything else (sampling, opening sessions, matching decoders) gets the generous task limit,
+measured from the last heartbeat (a matching decoder with slow shots, such as Envelope-BP, reports
+``on_shot`` too, so the limit applies per shot).
 """
 
 from __future__ import annotations

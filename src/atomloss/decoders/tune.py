@@ -8,6 +8,11 @@ initial simplex (0.1, 0.5), (0.2, 0.5), (0.1, 0.6), bounds [0, 0.8]^2, adaptive 
 most 100 evaluations. Each evaluation decodes the shots in ranges in a fork pool (at most
 ``MAX_WORKERS`` processes) that inherits the prepared decoder and the shots.
 
+An optional **grid prescan** (``NelderMead.grid``, none by default) evaluates every grid point
+(w_time, w_space) on the same shots after the start point; the best of them and the start point
+(the first in evaluation order on ties) starts Nelder–Mead, with the initial simplex moved
+along (``NelderMead.simplex_at``). ``maxfev`` counts the Nelder–Mead evaluations only.
+
 A point without envelope edges (no loss channels, e.g. ``loss = idle_loss = 0``) is not
 searched: the weights change nothing there, so the start point is evaluated once, with the note
 ``no loss: weights have no effect``, and the point gives no weights (a config without loss keeps
@@ -80,6 +85,7 @@ if TYPE_CHECKING:
 __all__ = [
     "DEFAULT_METHOD",
     "DEFAULT_SHOTS",
+    "DEFAULT_STEP",
     "MAX_WORKERS",
     "NO_LOSS_NOTE",
     "TUNE_LOOP",
@@ -113,26 +119,84 @@ TUNE_SCHEMA: Final = "atomloss.tune/1"
 WEIGHTS_SCHEMA: Final = "atomloss.weights/1"
 NO_LOSS_NOTE: Final = "no loss: weights have no effect"
 MIN_TASK_SHOTS: Final = 64  # smallest pool task (shots)
+DEFAULT_STEP: Final = (0.1, 0.1)  # initial-simplex step (w_time, w_space) of NelderMead.around
 
 
 @dataclass(frozen=True, slots=True)
 class NelderMead:
-    """Optimiser settings (defaults: the search described in the module docstring)."""
+    """Optimiser settings (defaults: the search described in the module docstring).
+
+    ``grid``: the optional prescan, (w_time values, w_space values); every pair is a grid point.
+    ``((), ())`` (the default): no prescan.
+    """
 
     x0: tuple[float, float] = (0.1, 0.5)
     initial_simplex: tuple[tuple[float, float], ...] = ((0.1, 0.5), (0.2, 0.5), (0.1, 0.6))
     bounds: tuple[float, float] = (0.0, 0.8)
     maxfev: int = 100
     adaptive: bool = True
+    grid: tuple[tuple[float, ...], tuple[float, ...]] = ((), ())
 
     def __post_init__(self) -> None:
         lo, hi = self.bounds
         if not 0.0 <= lo < hi:
             raise ValueError(f"bounds must satisfy 0 <= lo < hi, got {self.bounds}")
+        if len(self.x0) != 2 or not all(lo <= w <= hi for w in self.x0):
+            raise ValueError(f"the start {self.x0} must lie within the bounds {self.bounds}")
         if len(self.initial_simplex) != 3 or any(len(v) != 2 for v in self.initial_simplex):
             raise ValueError("initial_simplex needs three (w_time, w_space) vertices")
         if self.maxfev < 1:
             raise ValueError(f"maxfev must be >= 1, got {self.maxfev}")
+        if len(self.grid) != 2 or bool(self.grid[0]) != bool(self.grid[1]):
+            raise ValueError("grid needs w_time values and w_space values (or neither)")
+        if not all(lo <= w <= hi for w in (*self.grid[0], *self.grid[1])):
+            raise ValueError(f"grid values must lie within the bounds {self.bounds}")
+
+    @classmethod
+    def around(
+        cls,
+        x0: tuple[float, float],
+        step: tuple[float, float] = DEFAULT_STEP,
+        **kw: Any,
+    ) -> NelderMead:
+        """Settings with the initial simplex x0, x0 + (step[0], 0), x0 + (0, step[1]); a step that
+        leaves the bounds goes the other way. ``around(NelderMead().x0) == NelderMead()``."""
+        if len(step) != 2 or not all(s > 0 for s in step):
+            raise ValueError(f"the simplex step must be positive, got {step}")
+        x = (float(x0[0]), float(x0[1]))
+        offsets = ((0.0, 0.0), (float(step[0]), 0.0), (0.0, float(step[1])))
+        simplex = _simplex(x, offsets, kw.get("bounds", cls().bounds))
+        return cls(x0=x, initial_simplex=simplex, **kw)
+
+    @property
+    def grid_points(self) -> tuple[tuple[float, float], ...]:
+        """The prescan points, w_time-major (empty without a grid)."""
+        return tuple((float(t), float(s)) for t in self.grid[0] for s in self.grid[1])
+
+    def simplex_at(self, start: tuple[float, float]) -> tuple[tuple[float, float], ...]:
+        """The initial simplex of a search from ``start``: ``initial_simplex`` itself at ``x0``,
+        else moved by ``start - x0`` (an offset that would leave the bounds is mirrored)."""
+        x = (float(start[0]), float(start[1]))
+        if x == (float(self.x0[0]), float(self.x0[1])):
+            return self.initial_simplex
+        offsets = tuple((v[0] - self.x0[0], v[1] - self.x0[1]) for v in self.initial_simplex)
+        return _simplex(x, offsets, self.bounds)
+
+
+def _simplex(
+    start: tuple[float, float],
+    offsets: Sequence[tuple[float, float]],
+    bounds: tuple[float, float],
+) -> tuple[tuple[float, float], ...]:
+    """``start + offset`` per offset; a coordinate outside ``bounds`` takes ``start - offset``
+    instead (clipped), so a start at a bound keeps a non-degenerate simplex."""
+    lo, hi = bounds
+
+    def coord(x: float, dx: float) -> float:
+        y = x + dx
+        return y if lo <= y <= hi else min(hi, max(lo, x - dx))
+
+    return tuple((coord(start[0], dt), coord(start[1], ds)) for dt, ds in offsets)
 
 
 DEFAULT_METHOD: Final = NelderMead()
@@ -235,18 +299,17 @@ class TuneResult:
 
 def tune_settings(shots: int, seed: int, method: NelderMead = DEFAULT_METHOD) -> dict[str, Any]:
     """What a tuning depends on besides the config (the values file's ``settings``; the decode
-    workers change nothing): shots per point, root seed and the optimiser."""
-    return {
-        "shots": int(shots),
-        "seed": int(seed),
-        "maxfev": method.maxfev,
-        "method": {
-            "x0": [float(x) for x in method.x0],
-            "initial_simplex": [[float(x) for x in v] for v in method.initial_simplex],
-            "bounds": [float(x) for x in method.bounds],
-            "adaptive": method.adaptive,
-        },
+    workers change nothing): shots per point, root seed and the optimiser (``grid`` only when
+    there is a prescan, so tunings without one keep their settings)."""
+    settings: dict[str, Any] = {
+        "x0": [float(x) for x in method.x0],
+        "initial_simplex": [[float(x) for x in v] for v in method.initial_simplex],
+        "bounds": [float(x) for x in method.bounds],
+        "adaptive": method.adaptive,
     }
+    if method.grid_points:
+        settings["grid"] = [[float(x) for x in values] for values in method.grid]
+    return {"shots": int(shots), "seed": int(seed), "maxfev": method.maxfev, "method": settings}
 
 
 # --------------------------------------------------------------------------------------------
@@ -383,6 +446,13 @@ class Objective:
                 total = sum(self._pool.imap_unordered(_task_errors, tasks))
             self._memo[key] = total
             self.evaluations.append(Evaluation(key[0], key[1], total))
+            log.debug(
+                "evaluation %d: (%.6g, %.6g) %d errors / %d shots",
+                len(self.evaluations),
+                *key,
+                total,
+                self.shots,
+            )
         return self._memo[key]
 
     def __call__(self, x: np.ndarray) -> float:
@@ -440,14 +510,29 @@ def tune_point(
         start_errors = objective.errors(*method.x0)
         best = (float(method.x0[0]), float(method.x0[1]))
         if searched:
+            origin = best
+            if method.grid_points:
+                for w in method.grid_points:
+                    objective.errors(*w)
+                first = min(objective.evaluations, key=lambda e: e.errors)  # first on ties
+                origin = (first.w_time, first.w_space)
+                log.info(
+                    "d=%d p=%g: grid of %d points: best (%.4f, %.4f), %d errors (start %d)",
+                    point.d,
+                    point.p,
+                    len(method.grid_points),
+                    *origin,
+                    first.errors,
+                    start_errors,
+                )
             result = minimize(
                 objective,
-                np.asarray(method.x0, dtype=np.float64),
+                np.asarray(origin, dtype=np.float64),
                 method="Nelder-Mead",
                 bounds=[(lo, hi), (lo, hi)],
                 options={
                     "maxfev": method.maxfev,
-                    "initial_simplex": np.asarray(method.initial_simplex, dtype=np.float64),
+                    "initial_simplex": np.asarray(method.simplex_at(origin), dtype=np.float64),
                     "adaptive": method.adaptive,
                 },
             )

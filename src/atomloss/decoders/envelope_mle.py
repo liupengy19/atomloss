@@ -8,7 +8,8 @@ Precomputation (``prepare``, once per problem, in the parent process):
   tagged DEM, ``Envelope.REMOVE_GATES`` per event over ``map_fn`` and through the ``PrepCache``)
   and from them the loss patterns of every measurement (``MeasurementPatterns``: distinct XOR
   combinations of an event's rows, weights ``-ln(P / sum P)``, the empty pattern included);
-- the naive-matching fallback (``NaiveFallback``).
+- the naive-matching fallback (``observable_fallback``: the problem's own ``NaiveFallback``, or
+  for a named observable such as transversal ``Z_1`` that of the observable's detectors).
 
 Per shot (``EnvelopeMLESession.build``), the parity MILP of ``atomloss.decoders.gurobi`` with
 x = the Pauli DEM mechanisms and one one-hot group of y = the patterns of every heralded
@@ -39,12 +40,12 @@ import scipy.sparse as sp
 
 from atomloss.config.enums import Envelope
 from atomloss.decoders.gurobi import MilpSession, ParityMilp, SolverParams
-from atomloss.decoders.naive_matching import NaiveFallback
+from atomloss.decoders.naive_matching import observable_fallback
 from atomloss.decoders.patterns import MAX_SUBSETS, MeasurementPatterns
 
 if TYPE_CHECKING:
     from atomloss.config.decoders import EnvelopeMLEConfig
-    from atomloss.decoders.base import MapFn, ProblemView, ShotInputs
+    from atomloss.decoders.base import Fallback, MapFn, ProblemView, ShotInputs
     from atomloss.decoders.cache import PrepCache
     from atomloss.decoders.problem import LossProblem
 
@@ -62,7 +63,7 @@ class PreparedEnvelopeMLE:
     pauli_weights: np.ndarray  # float64 [E]: ln((1 - p) / p)
     patterns: MeasurementPatterns
     params: SolverParams
-    fallback: NaiveFallback
+    fallback: Fallback  # naive matching (observable_fallback)
 
     def __post_init__(self) -> None:
         e = self.pauli_columns.shape[1]
@@ -134,5 +135,5 @@ def prepare(
         pauli_weights=pauli.weights(),
         patterns=patterns,
         params=SolverParams.from_config(cfg),
-        fallback=NaiveFallback.from_problem(problem),
+        fallback=observable_fallback(problem),
     )
