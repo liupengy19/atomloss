@@ -334,7 +334,7 @@ def test_runnable_examples(
     if "gurobi" in session.marks:
         request.getfixturevalue("gurobi_env")
     workspace, env = make_workspace(tmp_path)
-    if session.doc in (*RELEASE_READMES, ROOT / "docs/belief-matching.md"):
+    if session.doc in (ROOT / "README.md", *RELEASE_READMES, ROOT / "docs/belief-matching.md"):
         for rel in (
             "configs/belief_matching",
             "benchmarks/belief_matching",

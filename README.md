@@ -6,15 +6,16 @@ built on [Stim](https://github.com/quantumlib/Stim).
 For **Belief-Matching with Pauli Envelopes for Atom-Loss Decoding on Surface Codes**,
 start with the [reproduction guide](docs/belief-matching.md), the
 [experiment configurations](configs/belief_matching/) and the
-[per-point data](benchmarks/belief_matching/). The memory and transversal-CNOT
-comparisons through distance 13 run with the core dependencies. Only the MILP
-comparisons require Gurobi. The [optional PyMatching patch](patches/pymatching/)
-lets BMPE update edge weights and observable flips in place.
+[per-point data](benchmarks/belief_matching/). The core dependencies support
+BMPE and its matching baselines through distance 13 on memory and transversal
+CNOT. Only new MILP solves require Gurobi. The
+[optional PyMatching patch](#optional-pymatching-patch) accelerates BMPE
+by updating edge weights and observable flips in place.
 
 The [earlier simulation campaigns](#reproducing-the-paper) have their own results,
 figure scripts and Envelope-Matching weight searches.
 
-It has four parts:
+The simulator has four parts.
 
 - **Circuits.** Memory, transversal-CNOT and teleportation experiments on the shuttling schedules
   Rotated, Swap, Mid-SWAP, Meteor, Meteor-Swap and Toric Mid-SWAP. Pauli noise and atom loss are
@@ -62,6 +63,56 @@ The MILP decoders also need a working Gurobi license, which gurobipy finds the u
 example through `GRB_LICENSE_FILE`). Without one, run configs that use only the matching
 decoders; [docs/cli.md](docs/cli.md#atomloss-run) has an example. On a machine without network
 access, use `uv sync --offline` and `uv run --offline` once the uv cache holds the wheels.
+
+## Belief-Matching experiments
+
+To inspect the paper's results without a solver license, run these commands
+from the repository root. The first reads the paired BMPE and MILP results
+through d = 13 for memory and d = 11 for CNOT. The second prints the
+Independent-Prior CNOT entries as whole-circuit error percentages.
+
+<!-- runnable -->
+```bash
+uv run --locked python tools/belief_matching.py --comparator milp --pooled
+uv run --locked python tools/belief_matching.py --circuit transversal --comparator ip --d 11 13 --block
+```
+
+The [reproduction guide](docs/belief-matching.md) explains how to simulate a
+point, replay saved shots, recover the error-rate sweeps and measure decoding
+time. The [benchmark notes](benchmarks/belief_matching/README.md) describe
+the paired counts, uncertainty estimates and timing data.
+
+### Optional PyMatching patch
+
+The default installation uses PyMatching 2.4.0 and rebuilds the matching
+graph for each active syndrome. The [patch](patches/pymatching/pymatching-2.4.0.patch)
+adds `Matching.set_edge_weights(weights, observables)` so BMPE can reuse a
+single-observable graph. Both paths use the same decoder settings.
+
+On Linux with Git and a C++20 compiler, build the wheel and install it in a
+separate environment. The last command checks the installation and exercises
+the graph updates against freshly built graphs.
+
+```bash
+uv run --script tools/build_pymatching.py
+UV_PROJECT_ENVIRONMENT=scratch/venv-inplace uv sync --locked
+py=scratch/venv-inplace/bin/python
+uv pip install --python "$py" --no-deps --reinstall scratch/wheels/pymatching-2.4.0+atomloss.1-*.whl
+"$py" -c 'import pymatching as pm; assert hasattr(pm.Matching, "set_edge_weights"); print(pm.__version__)'
+"$py" -m pytest -n0 -q tests/unit/test_pymatching_patch.py tests/unit/test_envelope_bp_matcher.py
+```
+
+Use `"$py"` or `scratch/venv-inplace/bin/atomloss` directly for the patched
+build. Set `ATOMLOSS_PYMATCHING_IN_PLACE=0` to force graph reconstruction.
+See [the build and timing guide](patches/pymatching/README.md) for the API
+limits and a command to compare predictions and runtimes on identical shots.
+
+In the [24-point comparison](benchmarks/belief_matching/backend_timings.csv),
+both paths agreed on every prediction. The median speedup for the full BMPE
+decoder was **1.41× on memory** and **1.29× on CNOT**. This patch reimplements
+the interface used by an earlier local build. The
+[archived BMPE timings](benchmarks/belief_matching/timings.csv) come from that
+earlier build.
 
 ## Quickstart (5 minutes)
 
