@@ -33,9 +33,9 @@ from TOML) and validates the whole file before it does anything. The loader is s
   rejects NaN and infinity. Arrays are TOML arrays, and a bare string where an array is expected is
   an error.
 - **Enums** must be spelled exactly. Code enums (variants, experiments, bases, orders, sides,
-  pattern types) use their upper-case names, for example `"MIDSWAP"`. Decoder `type` and
-  `envelope` use their lower-case values, for example `"envelope_mle"`. A misspelled value gets a
-  suggestion and the list of valid values.
+  pattern types) use their upper-case names, for example `"MIDSWAP"`. Decoder `type`,
+  `envelope` and the Envelope-BP `mode` use their lower-case values, for example
+  `"envelope_mle"`. A misspelled value gets a suggestion and the list of valid values.
 - **Required keys** are listed as *required* below. A missing one is an error.
 - **Error messages** start with the dotted key path, so they point to the offending entry:
   `error: bad.toml: code.variant: unknown Variant 'MIDSWAPP'; did you mean 'MIDSWAP'?`.
@@ -49,7 +49,7 @@ built in Python are validated too:
 - detector and observable tags must fit the experiment;
 - the MILP decoders need some Pauli noise.
 
-Two situations load with a `ConfigWarning` instead of an error:
+Three situations load with a `ConfigWarning` instead of an error:
 
 - `herald_flip > 0` while both loss multipliers are 0: every herald would then be a false flag.
 - An Envelope-MLE decoder on a schedule where a lost atom stays lost for many rounds:
@@ -59,6 +59,9 @@ Two situations load with a `ConfigWarning` instead of an error:
   There its loss-pattern tables exceed the enumeration limit (millions of combinations per
   measurement already at d = 3), and preparing the decoder fails with `PatternLimitError`. Use
   alternating orders (`x_order = ["N0", "N3"]`, `z_order = ["Z0", "Z3"]`) or another decoder.
+- An Envelope-BP decoder whose mode enumerates the row patterns of its loss classes on such a
+  schedule, for the same reason: `relay` (at d ≥ 5 only with a single-basis `detectors`
+  filter), and `icm` / `prior_icm` with `icm_objective = "pattern"` at d ≥ 5.
 
 **Normalization.** `Config.to_dict()` gives the *normalized* config: every default filled in,
 inapplicable keys left out, enums as strings, detector tags sorted and numbers as floats where
@@ -327,7 +330,7 @@ digits and `_`. Labels keep their order.
 <!-- fields: decoder -->
 | Field | Type | Default | Meaning and rules |
 |---|---|---|---|
-| `type` | string: `"envelope_mle"`, `"average_mle"`, `"envelope_matching"`, `"marginal_matching"`, `"naive_matching"` | required | Decoder type (below). |
+| `type` | string: `"envelope_mle"`, `"average_mle"`, `"envelope_matching"`, `"marginal_matching"`, `"naive_matching"`, `"envelope_bp"` | required | Decoder type (below). |
 | `detectors` | array of tags | `[]` | Detector filter: the decoder sees the detectors whose tag set intersects this list. An empty list means all detectors. Unique; stored sorted. |
 | `observable` | string tag | `""` | Observable to predict. `""` means the circuit's only observable, and is not allowed for TRANSVERSAL_CNOT, which has one observable per patch. |
 
@@ -344,12 +347,16 @@ serves all decoders. Rules:
 - a non-empty `detectors` list must include detectors of the observable's basis, since only those
   can flag it;
 - Envelope-Matching needs a non-empty filter of a single basis, for example `["Z_0"]` (one
-  matching graph).
+  matching graph);
+- Envelope-BP matches on its `matching_detectors`: tags of a single basis, the observable's, and
+  among `detectors` when that list is not empty. A named `observable` must itself be one of them:
+  `observable = "Z_1"` needs `matching_detectors = ["Z_1"]` (the default `["Z_0"]` is refused, as
+  it would decode patch 1 on the graph of patch 0).
 
 `atomloss info CONFIG` shows how every filter resolves at every distance.
 
 The matching decoders are usually given the observable's basis (`detectors = ["Z_0"]`), and the
-MILP decoders all detectors.
+MILP decoders and Envelope-BP all detectors.
 
 ### MILP fields (Envelope-MLE, Average-MLE)
 
@@ -393,6 +400,7 @@ detectors at the same position) and `w_space` for all others, boundary edges inc
 | `envelope` | string: `"pauli"`, `"remove_gates"` | `"pauli"` | Envelope of the edges, as for Envelope-MLE. |
 | `scale` | float > 0 | `1.0` | Overall factor of the envelope edge weights. |
 | `weights` | table `d<d> = [w_time, w_space]` | `{}` | Tuned weights per distance, each in [0, 10]; keys must be valid distances of the variant. A distance without an entry uses (0.1, 0.5) with a warning. Write the table with `atomloss tune --write-config`, or collect a weights table for the campaign specs with `atomloss tune --table`. |
+| `zero_own_flip` | bool | `false` | The published rule's third class: a heralded measurement's own measurement-flip edge (the detectors whose definitions contain the measurement, and the observable if it does) gets weight 0 instead of its class weight, because the bit of a lost atom's measurement is random. Measurements whose flip is not an edge of the matching graph (e.g. X-type ancillas on the Z graph) are unchanged. With `weights = [0.25, 0.5]` this is the published three-class rule (0.25 w time-like, 0.5 w space-like, 0 on the own flip edge). Left out of the normalized config at `false`. |
 
 Requires a single-basis detector filter (see Tags).
 
@@ -407,6 +415,69 @@ fields.
 
 Loss-unaware baseline: PyMatching on the decomposed DEM of the loss-free noisy circuit, ignoring
 heralds. Only the common fields. The MILP decoders use the same predictor as their fallback.
+
+### `envelope_bp` (Envelope-BP)
+
+Not one of the paper's decoders. Belief propagation on the undecomposed loss-free DEM of the
+decoder's detectors (all of them by default), with one *exactly-one* factor per heralded
+measurement: the atom was lost at exactly one of the measurement's candidate loss events, or the
+herald is wrong. Events whose envelope rows are equal form one class; a class's prior is the
+probability that the atom was first lost at one of its events, times `1 − herald_flip`, and the
+null class has `herald_flip × P(no candidate event)`. Given the class, its rows are fair coins.
+The posteriors become the edge weights of a matching graph on `matching_detectors`
+(BeliefMatching), which PyMatching decodes. The options a mode does not use (table below) must
+not be given (configs built in Python must keep their defaults) and are left out of the
+normalized config. The options added later (`average_from`, the fast-kernel options `kernel`,
+`schedule`, `factor_rule`, `check_damping`, and `parallel_merge`) are also left out while at their
+defaults, so configs written before they existed keep their hashes.
+
+<!-- fields: envelope_bp -->
+| Field | Type | Default | Meaning and rules |
+|---|---|---|---|
+| `matching_detectors` | array of tags | `["Z_0"]` | Detectors of the matching graph: non-empty, one basis (the observable's), among `detectors` when that is not empty, and including a non-empty `observable` (e.g. `["Z_1"]` for `observable = "Z_1"`). Unique; stored sorted. |
+| `envelope` | string: `"pauli"`, `"remove_gates"` | `"pauli"` | Envelope of the rows, as for Envelope-MLE. Every row must be a fair coin, which both envelopes give for the circuits of atomloss (`tools/envelope_bp_span.py` checks the remove-gates DEMs). |
+| `mode` | string: `"belief_matching"`, `"z_belief_matching"`, `"relay"`, `"icm"`, `"prior_icm"`, `"prior_marginal"`, `"oracle"` | `"belief_matching"` | What is computed per shot (below). |
+| `iterations` | integer ≥ 1 | `10` | BP iterations (flooding schedule); BP stops earlier once its hard decision satisfies the syndrome. In `relay`, the iterations of the first leg. |
+| `average_from` | integer in [0, `iterations`] | `0` | `belief_matching`, `z_belief_matching`: k ≥ 1 matches on the mean of the posterior LLRs of iterations k, k + 1, …, `iterations` (1-based) instead of the last ones (an average over oscillating marginals); a shot whose BP converges (stops early) keeps the converged iteration's marginals, and fewer than k iterations keep the last ones. 0 = off. Both kernels (`kernel`) implement it. Left out of the normalized config at 0. |
+| `exactly_one` | bool | `true` | `false`: no factors; every row of a heralded measurement is an independent prior at its prior marginal ½ Σ π_c over the classes that contain it (the OR relaxation). |
+| `null_class` | bool | `true` | Model wrong heralds (the null class). |
+| `edge_weight` | string: `"neg_log"`, `"llr"` | `"neg_log"` | Matching weight of an edge with posterior (or prior) flip probability q: `−ln q` (the BeliefMatching rule) or `ln((1 − q)/q)`. |
+| `damping` | float in [0, 1) | `0.0` | Factor-to-row messages become `(1 − damping) × new + damping × old`. |
+| `unflagged_prior` | bool | `false` | XOR every variable's prior with the rows of the losses whose herald is down (static, first order). |
+| `unflagged_factors` | bool | `false` | Also attach an exactly-one-or-none factor (priors given no herald) to every measurement whose herald is down. Needs `exactly_one = true`; about twice the BP cost. |
+| `min_sum` | bool | `false` | Normalized min-sum check updates instead of sum-product (the factors stay sum-product; in `icm` they become max-product). |
+| `min_sum_alpha` | float in (0, 1] | `1.0` | Min-sum normalization; only with `min_sum = true`. |
+| `kernel` | string: `"reference"`, `"fast"` | `"reference"` | BP implementation of `belief_matching` / `z_belief_matching`. `"fast"` (`envelope_bp/fastbp.py`) sends the same messages with cheaper arithmetic (sum-product in the ratio domain exp(−LLR), min-sum in the LLR domain, linear-domain factors; agrees with `"reference"` to about 1e-9 except near the ±30 clip, where the reference's own rounding is about 1e-3) and enables `schedule` and `factor_rule`. `average_from` works with both kernels. |
+| `schedule` | string: `"flooding"`, `"layered"` | `"flooding"` | `"layered"`: the checks are updated one after the other, each with the latest marginals (serial schedule); the factors still run once per iteration. Needs `kernel = "fast"`. |
+| `factor_rule` | string: `"sum_product"`, `"max_product"` | `"sum_product"` | Exclusivity factor: classes summed out (exact marginals) or maximized (max-marginals, `max_c π_c ∏ φ`). With `min_sum = true` the latter is *max-sum*. Needs `kernel = "fast"`. |
+| `check_damping` | float in [0, 1) | `0.0` | Retired (check-to-variable damping of the fast kernel, removed after commit 9a2a374). Still accepted, validated and hashed so that the configs of earlier runs load unchanged, but a decoder with `check_damping > 0` is not prepared (the run records it as failed; the other decoders of the point run). Needs `kernel = "fast"`. Left out of the normalized config at 0. |
+| `parallel_merge` | string: `"xor"`, `"sum"` | `"xor"` | `belief_matching`, `z_belief_matching`: how the posteriors q_j of the variables that project onto one matching edge (same detectors and observable) combine. `"xor"`: as independent flips, q = ½[1 − Π(1 − 2q_j)]; `"sum"`: added, q = Σ q_j (the original BeliefMatching rule; the sum is clipped to [1e-14, 1 − 1e-14]). Both kernels. Left out of the normalized config at `"xor"`. |
+| `relay_legs` | integer ≥ 0 | `16` | `relay`: legs after the first. Each resets the messages, keeps the marginals as memory and draws a memory strength per variable. |
+| `relay_iterations` | integer ≥ 1 | `30` | `relay`: iterations per leg. |
+| `gamma0` | float in [−1, 1] | `0.0` | `relay`: memory strength of the first leg. |
+| `gamma_min` | float in [−1, 1] | `0.0` | `relay`: strengths are uniform in [`gamma_min`, `gamma_max`]. |
+| `gamma_max` | float in [−1, 1] | `0.5` | `relay`: upper end; `gamma_min` ≤ `gamma_max`. |
+| `relay_stop_converged` | integer ≥ 0 | `0` | `relay`: stop after this many converged legs; 0 runs all legs. |
+| `relay_seed` | integer ≥ 0 | `0` | `relay`: seed of the strengths, mixed with a hash of the shot's syndrome and heralds (the same in any task split). |
+| `icm_objective` | string: `"pattern"`, `"class"` | `"pattern"` | `icm`, `prior_icm`: cost of a class choice. `"pattern"`: an Envelope-MLE-like objective, matched edge weights plus −ln P(pattern) of the rows used per measurement, with P from the class priors π_c (first loss along the path, × (1 − `herald_flip`), plus the null class) on the graph-like matching instance (Envelope-MLE's pattern weights −ln(P/ΣP) use the independent event probabilities, so the two costs differ); `"class"`: matching weight plus −ln π_c + n_c ln 2. |
+| `icm_sweeps` | integer ≥ 1 | `1` | `icm`, `prior_icm`: coordinate-descent sweeps. |
+
+| Mode | Per shot | Options used |
+|---|---|---|
+| `belief_matching` | BP on the decoder's detectors, then BeliefMatching on `matching_detectors` | `iterations`, `average_from`, `exactly_one`, `null_class`, `edge_weight`, `damping`, `unflagged_prior`, `unflagged_factors`, `min_sum`, `min_sum_alpha`, `kernel`, `schedule`, `factor_rule`, `check_damping`, `parallel_merge` |
+| `z_belief_matching` | the same with BP on `matching_detectors` only | as `belief_matching` |
+| `relay` | relay legs (memory BP); the prediction of the converged leg with the least exact joint cost, else BeliefMatching of the first leg | as `belief_matching` without `exactly_one`, `average_from`, the fast-kernel options (`kernel`, `schedule`, `factor_rule`, `check_damping`) and `parallel_merge`, and the `relay_*` / `gamma*` options |
+| `icm` | on `matching_detectors`: BP class posteriors, then coordinate descent over the class of every heralded measurement, every choice scored by one class-conditioned matching | `iterations`, `null_class`, `min_sum`, `min_sum_alpha`, `icm_objective`, `icm_sweeps` |
+| `prior_icm` | the same search started from the most likely class a priori | `null_class`, `icm_objective`, `icm_sweeps` |
+| `prior_marginal` | one matching on `matching_detectors` with the rows at their prior marginals | `null_class`, `edge_weight` |
+| `oracle` | one matching with the true class of every heralded measurement (a diagnostic bound; the run then samples the true loss patterns) | none |
+
+`relay`, and `icm` / `prior_icm` with the `"pattern"` objective, enumerate the row subsets of
+every class. On schedules where a lost atom stays lost for many rounds (fixed CNOT orders on Swap
+or Mid-SWAP, Rotated) this exceeds the limit of Envelope-MLE's pattern tables (`relay` from
+d = 3 on, or from d = 5 on with a single-basis `detectors` filter; the class searches from d = 5
+on), so such configs load with a `ConfigWarning` and preparing the decoder fails with
+`PatternLimitError`.
 
 A matching decoder whose syndrome has no perfect matching predicts 0 for that shot and counts it
 as `unmatched`. This happens, for example, in a pure-loss circuit whose loss-free DEM is empty.
@@ -442,7 +513,7 @@ parts of the normalized config:
 | File | What it shows |
 |---|---|
 | [`quick.toml`](../configs/examples/quick.toml) | a d = 3 run that takes seconds (the README quickstart), with Naive Matching and Envelope-MLE |
-| [`memory_midswap.toml`](../configs/examples/memory_midswap.toml) | all five decoders on one Mid-SWAP memory config: one sampling pass, paired results |
+| [`memory_midswap.toml`](../configs/examples/memory_midswap.toml) | every decoder type on one Mid-SWAP memory config: one sampling pass, paired results |
 | [`transversal_cnot.toml`](../configs/examples/transversal_cnot.toml) | two patches with a transversal CNOT; every decoder names its observable `Z_1` |
 | [`teleportation.toml`](../configs/examples/teleportation.toml) | Rotated teleportation, whose protocol fixes bases and cycles |
 

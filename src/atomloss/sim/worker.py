@@ -145,7 +145,9 @@ class WorkerState:
 
             rng = pattern_generator(ctx.seed, ctx.d, ctx.p, task.loop, task.block)
             forced = draw_patterns(sampler, task.n_block, rng, ctx.patterns)
-        batch = sampler.sample(task.n_block, ctx.m, seed, forced=forced)
+        batch = sampler.sample(
+            task.n_block, ctx.m, seed, forced=forced, return_patterns=ctx.loss_patterns
+        )
         if ctx.syndromes is not None:
             path = syndromes_file(ctx.syndromes, ctx.d, ctx.p_index, task.loop, task.block)
             if not path.exists():

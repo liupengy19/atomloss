@@ -24,8 +24,13 @@ from pathlib import Path
 from typing import Any, Literal, cast
 
 from atomloss.circuits.spec import NoiseRates
-from atomloss.config.decoders import DECODER_CONFIGS, DecoderConfig
-from atomloss.config.enums import DecoderType, Experiment, Variant
+from atomloss.config.decoders import (
+    DECODER_CONFIGS,
+    DecoderConfig,
+    EnvelopeBPConfig,
+    detector_bases,
+)
+from atomloss.config.enums import DecoderType, EnvelopeBPMode, Experiment, Variant
 from atomloss.config.schema import (
     SCHEMA,
     AblationSpec,
@@ -68,6 +73,7 @@ TOP_LEVEL_KEYS = ("schema", *SECTIONS, "decoders")
 _DISCRIMINATORS: Mapping[type, tuple[str, Callable[[Any], dict[str, str]]]] = {
     CodeSpec: ("experiment", CodeSpec.inapplicable_keys),
     PatternSpec: ("type", PatternSpec.inapplicable_keys),
+    EnvelopeBPConfig: ("mode", EnvelopeBPConfig.inapplicable_keys),
 }
 
 
@@ -400,7 +406,29 @@ def _warn_suspicious(cfg: Config) -> Config:
                     ConfigWarning,
                     stacklevel=3,
                 )
+            elif isinstance(decoder, EnvelopeBPConfig) and _enumerates_patterns(
+                decoder, max(cfg.sweep.distances)
+            ):
+                warnings.warn(
+                    f"decoders.{label}: Envelope-BP mode '{decoder.mode.value}' enumerates the "
+                    f"row patterns of every loss class, which exceeds the pattern limit on "
+                    f"{schedule}, so preparing the decoder fails with PatternLimitError; use mode "
+                    "'belief_matching' or alternating CNOT orders",
+                    ConfigWarning,
+                    stacklevel=3,
+                )
     return cfg
+
+
+def _enumerates_patterns(decoder: EnvelopeBPConfig, d_max: int) -> bool:
+    """Envelope-BP modes that enumerate the row subsets of every loss class beyond the limit on
+    the long-loss schedules: relay (classes over the decoder's detectors: both bases from d = 3
+    on, a single-basis ``detectors`` filter from d = 5 on) and the class searches with the
+    pattern objective (classes over the matching detectors, from d = 5 on)."""
+    if decoder.mode is EnvelopeBPMode.RELAY:
+        return len(detector_bases(decoder.detectors)) != 1 or d_max >= 5
+    search = decoder.mode in (EnvelopeBPMode.ICM, EnvelopeBPMode.PRIOR_ICM)
+    return search and decoder.icm_objective == "pattern" and d_max >= 5
 
 
 def _long_loss_schedule(code: CodeSpec) -> str:

@@ -12,7 +12,7 @@ It has four parts:
   and its loss is heralded at that measurement.
 - **Sampling.** A fast loss sampler runs one stim frame simulation for all shots and keeps the
   loss state as bit masks.
-- **Decoding.** Five decoders, named as in the paper:
+- **Decoding.** The five decoders of the paper, named as there, and one more:
 
   | Decoder | Config `type` | How it decodes | Needs |
   |---|---|---|---|
@@ -21,6 +21,7 @@ It has four parts:
   | Envelope-Matching | `envelope_matching` | Matching with envelope edges reweighted by two tuned weights (w_time, w_space) per distance. | — |
   | Marginal-Matching | `marginal_matching` | Matching with the marginal loss edges of each heralded measurement. | — |
   | Naive Matching | `naive_matching` | Loss-unaware matching on the loss-free model (the baseline). | — |
+  | Envelope-BP | `envelope_bp` | Belief propagation on the error model of all detectors with one exactly-one factor per heralded measurement (the atom was lost at one of its candidate events, or the herald is wrong), then matching with the posterior weights (BeliefMatching). Not one of the paper's decoders. | — |
 
 - **Running and analysis.** Runs are resumable and parallel on one machine. Every block of shots
   has its own seed, so results do not depend on the number of workers, on how the work is split
@@ -42,7 +43,7 @@ uv run atomloss --help
 
 | Extra | Installs | Needed for |
 |---|---|---|
-| (core) | numpy, scipy, stim, pymatching, tomli-w | circuits, sampling, the matching decoders, runs, analysis |
+| (core) | numpy, scipy, stim, pymatching, numba, tomli-w | circuits, sampling, the matching decoders and Envelope-BP (numba kernels), runs, analysis |
 | `gurobi` | gurobipy | Envelope-MLE and Average-MLE |
 | `plot` | matplotlib, scienceplots | `atomloss plot` and `figures/` |
 | `notebook` | ipykernel, ipywidgets | Jupyter notebooks |
@@ -157,6 +158,7 @@ uv run python figures/threshold_vs_composition.py                     # reads re
 | `envelope_ablation` | 2 | Envelope-MLE with both envelopes | Pauli envelope against removing the gates of lost atoms |
 | `solver_sensitivity` | 4 | Envelope-MLE with a 60 s and a 300 s time limit | how the solver time limit changes the corrections |
 | `envelope_matching_tuning` | 66 | Envelope-Matching, untuned | the Envelope-Matching weight searches, run by `atomloss tune` (not by `batch`) |
+| `envelope_bp` | 12 | Envelope-BP and its ablations, Envelope-Matching, Envelope-MLE (`mle/`) | not a paper campaign: Envelope-BP against Envelope-Matching on Mid-SWAP memory, d = 5, 7, 9, fixed budget of 50,000 patterns × 2 shots per point (`figures/envelope_bp.py`) |
 
 **Envelope-Matching weights.** The Envelope-Matching configs (`near_threshold/envelope_matching`,
 `large_distance`, `medium_error_rate/matching`, `small_error_rate/matching`) read their weights
@@ -170,8 +172,10 @@ To tune them again:
 4. run those configs with `atomloss batch`.
 
 [specs/README.md](specs/README.md#envelope-matching-weights) has the exact commands. All other
-configs, the MILP ones in particular, do not depend on the weights: changing the weights changes
-only the `config_hash` of the Envelope-Matching configs, so the other results stay current.
+configs, including the MILP campaigns, keep their original config hashes. The two studies
+`envelope_bp/main` and `envelope_bp/z_graph` also read the table. If you retune, regenerate
+them with `atomloss gen --force specs/envelope_bp.toml`. The `relay` and `mle` studies use
+no tuned weights.
 
 The result files of the paper run are committed in `results/`, so `figures/*.py` plot right after
 a clone (they read `results/`, or `--results-root DIR`). Their resume ledgers and other run
@@ -195,7 +199,8 @@ src/atomloss/
   config/       atomloss/1 schema (frozen dataclasses), strict loader, hashes, atomloss.spec/1 generator
   circuits/     surface-code loss circuits: variants as data, experiments, noise/loss emitter, viewers
   loss/         loss model tables, fast sampler, per-pattern regeneration, reference sampler
-  decoders/     the five decoders, Gurobi backend, DEM/row/pattern builders, prep cache, tuning
+  decoders/     the five paper decoders and Envelope-BP, Gurobi backend, DEM/row/pattern builders,
+                prep cache, tuning
   sim/          seeds, loop plan and stopping rule, scheduler, fork pool, watchdog, batch planning
   results/      atomloss.result/1 schema, estimators, resume ledger, merge, provenance
   analysis/     tidy dataset, per-round rates, fits, thresholds, distance scaling, comparisons

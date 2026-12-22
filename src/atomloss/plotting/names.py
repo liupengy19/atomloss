@@ -3,10 +3,13 @@
 One colour per decoder type and one marker per code, the same in every figure:
 
 - decoders (colour; a line style per decoder family as the second channel, solid for the MILP
-  decoders, dashed for the matching decoders, dotted for the baseline): Envelope-MLE blue,
-  Average-MLE red, Envelope-Matching green, Marginal-Matching plum, Naive Matching grey. The
+  decoders, dashed for the matching decoders, dotted for the baseline, dash-dotted for
+  Envelope-BP, belief propagation followed by matching): Envelope-MLE blue, Average-MLE red,
+  Envelope-Matching green, Marginal-Matching plum, Naive Matching grey, Envelope-BP teal. The
   four hues pass the colour-vision checks pairwise (OKLab ΔE ≥ 15 for normal vision; ≥ 6 under
   simulated protanopia / deuteranopia, red–green being the closest pair, hence the line styles);
+  the teal of Envelope-BP (not a decoder of the paper) keeps ΔE ≥ 15 to all five under normal
+  vision;
 - codes (marker): the memory variants Swap, Mid-SWAP, Meteor, Meteor-Swap, Toric Mid-SWAP and
   Rotated, and the experiments drawn as codes of their own: Teleportation (with and without
   idling noise) and the Mid-SWAP transversal CNOT;
@@ -62,6 +65,7 @@ DECODER_ORDER: Final = (
     "average_mle",
     "envelope_matching",
     "marginal_matching",
+    "envelope_bp",
     "naive_matching",
 )
 DECODER_NAMES: Final = {
@@ -70,6 +74,7 @@ DECODER_NAMES: Final = {
     "envelope_matching": "Envelope-Matching",
     "marginal_matching": "Marginal-Matching",
     "naive_matching": "Naive Matching",
+    "envelope_bp": "Envelope-BP",
 }
 DECODER_COLORS: Final = {
     "envelope_mle": "#2a78d6",
@@ -77,6 +82,7 @@ DECODER_COLORS: Final = {
     "envelope_matching": "#008300",
     "marginal_matching": "#7d286e",
     "naive_matching": "#6f6e69",
+    "envelope_bp": "#0aa5a5",
 }
 DECODER_LINESTYLES: Final = {
     "envelope_mle": "-",
@@ -84,6 +90,7 @@ DECODER_LINESTYLES: Final = {
     "envelope_matching": "--",
     "marginal_matching": "--",
     "naive_matching": ":",
+    "envelope_bp": "-.",
 }
 # Single-hue matplotlib colormaps of the decoder hues: lightness encodes the code distance.
 DISTANCE_CMAPS: Final = {
@@ -92,6 +99,7 @@ DISTANCE_CMAPS: Final = {
     "envelope_matching": "Greens",
     "marginal_matching": "RdPu",
     "naive_matching": "Greys",
+    "envelope_bp": "PuBuGn",
 }
 ENVELOPE_NAMES: Final = {"pauli": "Pauli Envelope", "remove_gates": "Remove Gates"}
 ENVELOPE_COLORS: Final = {"pauli": "#2a78d6", "remove_gates": "#e34948"}

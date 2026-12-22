@@ -1,0 +1,103 @@
+# Envelope-BP (not a decoder of the paper): BP with one exactly-one loss factor per heralded
+# measurement on the error model of all detectors, then matching on the Z_0 detectors with the
+# posterior weights. Mid-SWAP memory with alternating orders, 3d rounds, one p per composition:
+# pure loss at p = 0.02, 80 % loss at p = 0.0131, 50 % loss at p = 0.008. Every point decodes a
+# fixed budget of 50,000 loss patterns x 2 shots (min_errors = 0, one loop). The decoders of one
+# config are paired shot by shot; all configs share seed and physics, so the sub-studies decode
+# the same shots at their common distances.
+#   main/     tuned and default-weight Envelope-Matching, Envelope-BP and its ablations (OR
+#             envelopes, iterations, unheralded losses, damping, edge weights), d = 5, 7, 9;
+#   relay/    relay legs against Envelope-BP with 10 and 30 iterations, d = 5, 7;
+#   z_graph/  the decoders on the Z_0 detectors only (BP, class searches, prior marginals, true
+#             classes) against tuned Envelope-Matching, d = 5, 7;
+#   mle/      Envelope-MLE on all detectors against Envelope-BP, d = 5.
+# The tuned Envelope-Matching weights come from the large_distance search
+# (tables/envelope_matching_weights.toml, see specs/README.md).
+schema = "atomloss.spec/1"
+description = "envelope_bp campaign (generated from specs/envelope_bp.toml)"
+out = "configs/envelope_bp/{study}/{composition}.toml"
+manifest = "configs/envelope_bp/manifest.txt"
+combine_axes_into_decoders = ["decoder"]
+
+[tables]
+weights = "tables/envelope_matching_weights.toml"  # Envelope-Matching weights (atomloss tune --table)
+
+[base]
+meta.tags.campaign = "envelope_bp"
+code = { variant = "MIDSWAP", x_order = ["N0", "N3"], z_order = ["Z0", "Z3"] }
+sampling = { seed = 48, shots_per_pattern = 2 }
+stopping = { min_errors = 0, first_loop_shots = 100000, growth = 1.0, max_loop_shots = 100000, max_shots = 100000 }
+sweep.distances = [5, 7, 9]
+
+[axes.study]
+main = {}
+relay = { sweep.distances = [5, 7] }
+z_graph = { sweep.distances = [5, 7] }
+mle = { sweep.distances = [5] }
+
+[axes.composition]
+type = "pauli_loss_mix"  # Pauli fields X (1e-8 for X = 0), loss fields Y/2
+pauli = [0.0, 0.2, 0.5]
+
+[axes.decoder]
+envelope_matching = { decoders.envelope_matching = { type = "envelope_matching", envelope = "pauli", scale = 1.0, detectors = ["Z_0"], weights = { lookup = "weights", key = ["large_distance", "mid_swap", "{composition}", "d{d}"], select = ["w_time", "w_space"], per_distance = true, optional = true } } }
+envelope_matching_default = { decoders.envelope_matching_default = { type = "envelope_matching", envelope = "pauli", scale = 1.0, detectors = ["Z_0"], weights = { d5 = [0.1, 0.5], d7 = [0.1, 0.5], d9 = [0.1, 0.5] } } }
+envelope_bp = { decoders.envelope_bp = { type = "envelope_bp" } }
+envelope_bp_or = { decoders.envelope_bp_or = { type = "envelope_bp", exactly_one = false } }
+envelope_bp_it3 = { decoders.envelope_bp_it3 = { type = "envelope_bp", iterations = 3 } }
+envelope_bp_it5 = { decoders.envelope_bp_it5 = { type = "envelope_bp", iterations = 5 } }
+envelope_bp_it15 = { decoders.envelope_bp_it15 = { type = "envelope_bp", iterations = 15 } }
+envelope_bp_it30 = { decoders.envelope_bp_it30 = { type = "envelope_bp", iterations = 30 } }
+envelope_bp_unflagged_prior = { decoders.envelope_bp_unflagged_prior = { type = "envelope_bp", unflagged_prior = true } }
+envelope_bp_unflagged_factors = { decoders.envelope_bp_unflagged_factors = { type = "envelope_bp", unflagged_factors = true } }
+envelope_bp_damping = { decoders.envelope_bp_damping = { type = "envelope_bp", damping = 0.3 } }
+envelope_bp_llr = { decoders.envelope_bp_llr = { type = "envelope_bp", edge_weight = "llr" } }
+envelope_bp_relay = { decoders.envelope_bp_relay = { type = "envelope_bp", mode = "relay", iterations = 30, relay_legs = 16, relay_iterations = 30, gamma0 = 0.0, gamma_min = 0.0, gamma_max = 0.5 } }
+envelope_bp_z = { decoders.envelope_bp_z = { type = "envelope_bp", mode = "z_belief_matching" } }
+envelope_bp_icm = { decoders.envelope_bp_icm = { type = "envelope_bp", mode = "icm", iterations = 30 } }
+envelope_bp_prior_icm = { decoders.envelope_bp_prior_icm = { type = "envelope_bp", mode = "prior_icm" } }
+envelope_bp_prior_marginal = { decoders.envelope_bp_prior_marginal = { type = "envelope_bp", mode = "prior_marginal", edge_weight = "llr" } }
+envelope_bp_oracle = { decoders.envelope_bp_oracle = { type = "envelope_bp", mode = "oracle" } }
+envelope_mle = { decoders.envelope_mle = { type = "envelope_mle", envelope = "pauli", time_limit = 60.0, mip_gap = 0.01 } }
+
+# Each study holds its own decoders.
+[[exclude]]
+study = ["relay", "z_graph", "mle"]
+decoder = ["envelope_matching_default", "envelope_bp_or", "envelope_bp_it3", "envelope_bp_it5", "envelope_bp_it15", "envelope_bp_unflagged_prior", "envelope_bp_unflagged_factors", "envelope_bp_damping", "envelope_bp_llr"]
+
+[[exclude]]
+study = ["z_graph", "mle"]
+decoder = ["envelope_bp_it30"]
+
+[[exclude]]
+study = ["main", "z_graph", "mle"]
+decoder = ["envelope_bp_relay"]
+
+[[exclude]]
+study = ["main", "relay", "mle"]
+decoder = ["envelope_bp_z", "envelope_bp_icm", "envelope_bp_prior_icm", "envelope_bp_prior_marginal", "envelope_bp_oracle"]
+
+[[exclude]]
+study = ["main", "relay", "z_graph"]
+decoder = ["envelope_mle"]
+
+[[exclude]]
+study = ["relay", "mle"]
+decoder = ["envelope_matching"]
+
+[[exclude]]
+study = ["z_graph"]
+decoder = ["envelope_bp"]
+
+# One p per composition.
+[[override]]
+when = { composition = ["p0.0_l1.0"] }
+set = { "sweep.p" = [0.02] }
+
+[[override]]
+when = { composition = ["p0.2_l0.8"] }
+set = { "sweep.p" = [0.0131] }
+
+[[override]]
+when = { composition = ["p0.5_l0.5"] }
+set = { "sweep.p" = [0.008] }

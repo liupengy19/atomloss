@@ -67,7 +67,12 @@ class SessionLike(Protocol):
 
 
 class PreparedLike(Protocol):
-    """``atomloss.decoders.base.PreparedDecoder``: built in the parent, opened in a worker."""
+    """``atomloss.decoders.base.PreparedDecoder``: built in the parent, opened in a worker.
+
+    Optional: a ``needs_loss_patterns`` attribute (read with ``getattr(prepared,
+    "needs_loss_patterns", False)``); when one decoder of a point sets it, the workers sample that
+    point's blocks with the true loss patterns (``ShotBatch.loss_patterns``).
+    """
 
     @property
     def kind(self) -> DecoderKind: ...
@@ -93,6 +98,7 @@ class PointContext:
     obs_index: Mapping[str, int]  # row of ShotBatch.obs each decoder predicts
     kinds: Mapping[str, DecoderKind]
     syndromes: Path | None = None  # directory of the per-block syndrome files (save_syndromes)
+    loss_patterns: bool = False  # sample with return_patterns=True (a decoder reads them)
 
 
 @dataclass(frozen=True, slots=True)

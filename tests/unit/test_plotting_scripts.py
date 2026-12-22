@@ -559,3 +559,63 @@ def test_scripts_name_the_paper_item_and_the_command() -> None:
         lines = doc.splitlines()
         assert any(line.startswith("Paper: ") for line in lines), path.name
         assert f"uv run --offline python figures/{path.name}" in doc, path.name
+
+
+ENVELOPE_BP_STUDIES = {
+    "main": {
+        "envelope_matching": {"type": "envelope_matching", "detectors": ["Z_0"]},
+        "envelope_matching_default": {"type": "envelope_matching", "detectors": ["Z_0"]},
+        "envelope_bp": {"type": "envelope_bp"},
+        "envelope_bp_or": {"type": "envelope_bp", "exactly_one": False},
+        "envelope_bp_unflagged_factors": {"type": "envelope_bp", "unflagged_factors": True},
+    },
+    "relay": {
+        "envelope_bp_it30": {"type": "envelope_bp", "iterations": 30},
+        "envelope_bp_relay": {"type": "envelope_bp", "mode": "relay", "iterations": 30},
+    },
+    "mle": {"envelope_mle": {"type": "envelope_mle"}, "envelope_bp": {"type": "envelope_bp"}},
+}
+ENVELOPE_BP_RATES = {
+    "envelope_matching": 0.05,
+    "envelope_matching_default": 0.06,
+    "envelope_bp": 0.03,
+    "envelope_bp_or": 0.045,
+    "envelope_bp_unflagged_factors": 0.03,
+    "envelope_bp_it30": 0.03,
+    "envelope_bp_relay": 0.029,
+    "envelope_mle": 0.026,
+}
+
+
+def test_envelope_bp_script(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """figures/envelope_bp.py on a synthetic envelope_bp campaign (paired decoders per study),
+    and with no results at all (skipped with a note)."""
+    root = tmp_path / "root"
+    for i, (study, decoders) in enumerate(ENVELOPE_BP_STUDIES.items()):
+        for j, comp in enumerate(("p0.0_l1.0", "p0.2_l0.8")):
+            cfg = config("MIDSWAP", comp, MLE, (5,) if study == "mle" else (5, 7), (0.02,))
+            cfg["meta"]["tags"] |= {"campaign": "envelope_bp", "study": study}
+            cfg["decoders"] = decoders
+            result = simulate(cfg, constant(ENVELOPE_BP_RATES), 4000, 10 * i + j, m=2)
+            write(result, root / "envelope_bp" / study / f"{comp}.json")
+    out = tmp_path / "out"
+    argv = ["--results-root", str(root), "--out", str(out), "--format", "png", "--plain"]
+    assert script("envelope_bp").main(argv) == 0
+    written = {p.name for p in out.iterdir()}
+    assert {
+        "envelope_bp_ler.png",
+        "envelope_bp_ratio.png",
+        "envelope_bp_ratios.csv",
+        "envelope_bp_ablation.md",
+        "envelope_bp_studies.md",
+        "envelope_bp_runtime.md",
+    } <= written
+    ratios = rows(out / "envelope_bp_ratios.csv")
+    main = [r for r in ratios if r["study"] == "main" and r["decoder"] == "envelope_bp"]
+    assert len(main) == 4 and {r["reference"] for r in main} == {"envelope_matching"}
+    assert all(r["paired"] == "true" and float(r["ratio_hi"]) < 1.0 for r in main)
+    assert "skipped envelope_bp/z_graph" in capsys.readouterr().err
+    assert "| p0.0_l1.0 |" in (out / "envelope_bp_ablation.md").read_text()
+    empty = ["--results-root", str(tmp_path / "none"), "--out", str(tmp_path / "o2"), "--plain"]
+    assert script("envelope_bp").main(empty) == 0
+    assert "skipped envelope_bp" in capsys.readouterr().err

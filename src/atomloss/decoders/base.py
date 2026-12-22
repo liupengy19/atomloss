@@ -94,7 +94,8 @@ class DecoderSession(Protocol):
 
         ``hard_timeout``: positions into the selection that the engine watchdog already killed
         once (naive-matching fallback, Status.HARD_TIMEOUT, no solve). ``on_shot(k)``: called
-        before the k-th selected shot's solve (MILP heartbeat; matching decoders may ignore it).
+        before the k-th selected shot's solve (MILP heartbeat; matching decoders with fast shots
+        may ignore it).
         """
         ...
 
@@ -105,7 +106,10 @@ class PreparedDecoder(Protocol):
     """Picklable prepared state, built once per (point, decoder) in the parent process.
 
     Implementations define ``kind`` as a read-only property returning a ``Literal`` (a plain
-    ``ClassVar`` does not satisfy the protocol for pyright).
+    ``ClassVar`` does not satisfy the protocol for pyright). A decoder that reads the true loss
+    patterns of a batch (``ShotBatch.loss_patterns``) also defines ``needs_loss_patterns`` (True);
+    the engine reads it with ``getattr(prepared, "needs_loss_patterns", False)`` and then samples
+    with ``return_patterns=True``, which does not change the sampled bits.
     """
 
     @property

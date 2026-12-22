@@ -1,7 +1,7 @@
 """``atomloss run`` end to end with the real decoders (subprocesses, Gurobi).
 
 ``configs/all_decoders_d3.toml`` decodes the same d=3 MIDSWAP shots with Envelope-MLE, Average-MLE,
-Envelope-Matching, Marginal-Matching and Naive Matching. The statistics must not depend on the
+Envelope-Matching, Marginal-Matching, Naive Matching and Envelope-BP. The statistics must not depend on the
 number of workers, on a SIGKILL of the scheduler or on a Ctrl-C (both resumed), and must be sane.
 A d=5 Envelope-MLE point with tiny limits exercises the solver limits, the in-process deadline and
 the watchdog. Runs go through subprocesses: the scheduler forks its workers, and the pytest process
@@ -29,7 +29,7 @@ pytestmark = pytest.mark.gurobi
 
 CONFIGS = Path(__file__).with_name("configs")
 CONFIG = CONFIGS / "all_decoders_d3.toml"
-LABELS = ("mle", "avg", "em", "marg", "naive")
+LABELS = ("mle", "avg", "em", "marg", "naive", "bp")
 
 
 def atomloss_run(tmp_path: Path, results: str, *args: str) -> subprocess.Popen[bytes]:
@@ -129,7 +129,7 @@ def test_all_decoders_end_to_end(tmp_path: Path, gurobi_env: object) -> None:
         assert 0.0 < s.ler < 0.5 and s.hard_timeouts == 0
     mle, naive = stats["mle"], stats["naive"]
     assert mle.ler + 2 * math.sqrt(mle.ler_var + naive.ler_var) < naive.ler
-    assert all(p.shots == mle.shots for p in pt.paired.values()) and len(pt.paired) == 10
+    assert all(p.shots == mle.shots for p in pt.paired.values()) and len(pt.paired) == 15
 
     # --max-shots truncates the loop; --dry-run prints the plan and writes nothing.
     finish(atomloss_run(tmp_path, "cap", "--points", "p=1", "--max-shots", "600", "--workers", "4"))

@@ -22,6 +22,7 @@ from atomloss.config.enums import (
     Basis,
     DecoderType,
     Envelope,
+    EnvelopeBPMode,
     Experiment,
     Order,
     PatternType,
@@ -36,7 +37,7 @@ if TYPE_CHECKING:
 SCHEMA = "atomloss/1"
 
 # Enums written by their (lower-case) value; all others are written by member name.
-ENUMS_BY_VALUE: frozenset[type[Enum]] = frozenset({Envelope, DecoderType})
+ENUMS_BY_VALUE: frozenset[type[Enum]] = frozenset({Envelope, DecoderType, EnvelopeBPMode})
 
 DECODER_LABEL = re.compile(r"[a-z][a-z0-9_]*")
 # Detector and observable tags emitted by atomloss.circuits: "{basis}_{patch}".
@@ -593,14 +594,28 @@ class Config:
         """Detector/observable tags ("{basis}_{patch}") must name existing patches and fit the
         decoder: the observable is measured in its patch's basis, the detectors include ones of
         that basis, and Envelope-Matching sees detectors of a single basis (one matching graph).
+        Envelope-BP matches on ``matching_detectors``: detectors of the observable's basis, among
+        those the decoder sees, and a named observable's own tag among them.
         """
-        from atomloss.config.decoders import EnvelopeMatchingConfig
+        from atomloss.config.decoders import EnvelopeBPConfig, EnvelopeMatchingConfig
 
         path = ("decoders", label)
         detector_bases = {
             self._parse_tag(tag, *path, f"detectors[{i}]")[0]
             for i, tag in enumerate(decoder.detectors)
         }
+        matching_bases: set[Basis] = set()
+        if isinstance(decoder, EnvelopeBPConfig):
+            matching_bases = {
+                self._parse_tag(tag, *path, f"matching_detectors[{i}]")[0]
+                for i, tag in enumerate(decoder.matching_detectors)
+            }
+            outside = sorted(set(decoder.matching_detectors) - set(decoder.detectors))
+            if decoder.detectors and outside:
+                reason = (
+                    f"{outside} are not among the decoder's detectors {list(decoder.detectors)}"
+                )
+                _fail(reason, *path, "matching_detectors")
         if isinstance(decoder, EnvelopeMatchingConfig) and len(detector_bases) != 1:
             reason = (
                 "Envelope-Matching needs detectors of a single basis, e.g. ['Z_0'] "
@@ -624,6 +639,21 @@ class Config:
         if basis is not None and detector_bases and basis not in detector_bases:
             reason = f"selects no {basis.name} detectors, the only ones that flag the observable"
             _fail(reason, *path, "detectors")
+        if basis is not None and matching_bases and basis not in matching_bases:
+            reason = f"selects no {basis.name} detectors, the only ones that flag the observable"
+            _fail(reason, *path, "matching_detectors")
+        if (
+            isinstance(decoder, EnvelopeBPConfig)
+            and decoder.observable
+            and decoder.observable not in decoder.matching_detectors
+        ):
+            # e.g. observable 'Z_1' with the default ['Z_0']: decodes patch 1 on patch 0's graph
+            reason = (
+                f"the observable {decoder.observable!r} is predicted from the matching graph, "
+                f"but {list(decoder.matching_detectors)} does not select its detectors: set "
+                f"matching_detectors = [{decoder.observable!r}] (the default is ['Z_0'])"
+            )
+            _fail(reason, *path, "matching_detectors")
 
     def _parse_tag(self, tag: str, *path: str) -> tuple[Basis, int]:
         parsed = parse_tag(tag)

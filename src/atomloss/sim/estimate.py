@@ -58,6 +58,7 @@ COST_MODEL: Final[Mapping[str, tuple[float, float]]] = {
     "envelope_matching": (1.2, 3.3),
     "marginal_matching": (1.2, 3.3),
     "naive_matching": (0.05, 3.0),
+    "envelope_bp": (12.0, 3.4),  # belief_matching mode; relay and the class searches cost more
 }
 SAMPLE_MS: Final = 0.02  # sampling ms per shot at d = 9 (fast sampler), ~d³ ...
 SAMPLE_MS_FLOOR: Final = 0.005  # ... with a floor for small circuits

@@ -1,4 +1,5 @@
-# Memory experiment on the MIDSWAP shuttling schedule, decoded by all five decoders.
+# Memory experiment on the MIDSWAP shuttling schedule, decoded by every decoder type: the five
+# decoders of the paper and Envelope-BP.
 # The physics, sweep and stopping of the medium_error_rate campaign configs
 # {milp,matching}/mid_swap/p0.5_l0.5.toml, with every decoder in one file: every decoder sees the
 # same samples, so their results are paired shot by shot.
@@ -64,3 +65,8 @@ detectors = ["Z_0"]
 [decoders.naive]
 type = "naive_matching"
 detectors = ["Z_0"]
+
+[decoders.bp]
+type = "envelope_bp"             # BP on all detectors, then matching on matching_detectors
+detectors = []                   # all detectors (X and Z)
+matching_detectors = ["Z_0"]
