@@ -21,6 +21,7 @@ from atomloss.circuits import build_circuit
 from atomloss.config import EnvelopeBPConfig, EnvelopeMatchingConfig, load_config
 from atomloss.decoders import envelope_bp, envelope_matching
 from atomloss.decoders.base import shot_inputs
+from atomloss.decoders.envelope_bp.matcher import in_place_available
 from atomloss.decoders.marginal_matching import ReweightedMatchingSession
 from atomloss.decoders.problem import LossProblem
 from atomloss.loss import LossSampler
@@ -32,8 +33,8 @@ def measure(
     batch: ShotBatch,
     warmup: int,
     shots: int,
-) -> float:
-    """Mean decoder time in ms, excluding sampling, unpacking and verification."""
+) -> tuple[float, np.ndarray]:
+    """Mean decoder time in ms and predictions, excluding sampling, unpacking and checks."""
     count = warmup + shots
     is_bp = isinstance(decoder, envelope_bp.EnvelopeBPSession)
     view = decoder.prepared.view if is_bp else decoder.view
@@ -66,18 +67,60 @@ def measure(
     ref = decoder.decode(batch, slice(0, count))
     if ref.status.any() or not np.array_equal(ref.pred, predicted):
         raise RuntimeError("timed predictions disagree with the batch decoder")
-    return float(elapsed[warmup:].mean() / 1e6)
+    return float(elapsed[warmup:].mean() / 1e6), predicted
+
+
+def compare_backends(
+    prepared: envelope_bp.PreparedEnvelopeBP,
+    batch: ShotBatch,
+    warmup: int,
+    shots: int,
+    repeat: int,
+) -> tuple[list[float], list[float]]:
+    """Time both BMPE paths on the same inputs, alternating which runs first."""
+    rebuild, inplace = prepared.open(), prepared.open()
+    try:
+        if not rebuild.matcher or not inplace.matcher or not inplace.matcher.in_place:
+            raise RuntimeError("compare requires an enabled Matching.set_edge_weights build")
+        rebuild.matcher.in_place = False
+        rebuild_ms: list[float] = []
+        inplace_ms: list[float] = []
+        reference = None
+        runs = [(rebuild, rebuild_ms), (inplace, inplace_ms)]
+        for _ in range(repeat):
+            for session, times in runs:
+                ms, pred = measure(session, batch, warmup, shots)
+                if reference is not None and not np.array_equal(pred, reference):
+                    raise RuntimeError("BMPE predictions differ between passes or backends")
+                reference = pred
+                times.append(ms)
+            runs.reverse()
+        if not inplace.matcher.in_place or inplace.matcher.graphs_built != 1:
+            raise RuntimeError("in-place BMPE did not use one persistent graph")
+        if rebuild.matcher.graphs_built < 2:
+            raise RuntimeError("need at least two active shots to compare graph updates")
+        return rebuild_ms, inplace_ms
+    finally:
+        rebuild.close()
+        inplace.close()
 
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("config", type=Path)
     p.add_argument("--d", type=int, required=True)
-    p.add_argument("--decoder", choices=["bmpe", "em", "both"], default="both")
+    p.add_argument(
+        "--decoder",
+        choices=["bmpe", "em", "both", "compare"],
+        default="both",
+        help="compare times the rebuild and in-place BMPE paths and checks identical predictions",
+    )
     p.add_argument("--shots", type=int, default=1000)
     p.add_argument("--warmup", type=int, default=100)
     p.add_argument("--repeat", type=int, default=3)
     args = p.parse_args()
+    if args.decoder == "compare" and not in_place_available():
+        p.error("compare needs in-place matching enabled. See patches/pymatching/README.md")
     if args.repeat < 1 or args.shots < 1 or args.warmup < 0 or args.shots + args.warmup > 1100:
         p.error("require positive repetitions and shots, and at most 1100 shots including warm-up")
     cfg = load_config(args.config)
@@ -88,22 +131,39 @@ def main() -> None:
     (pt,) = (pt for pt in cfg.points() if pt.d == args.d)
     bundle = build_circuit(cfg.circuit_spec(), pt.d, pt.noise)
     batch = LossSampler(bundle.circuit, pt.noise.herald_flip).sample(550, 2, 21)
+    selected = "bmpe" if args.decoder == "compare" else args.decoder
     for name, label in [("bmpe", "ebp_rt_av1"), ("em", "em_pub")]:
-        if args.decoder not in ("both", name):
+        if selected not in ("both", name):
             continue
         dc = cfg.decoders[label]
         problem = LossProblem.build(bundle, dc.detectors, dc.observable)
         backend = "rebuild"
         if isinstance(dc, EnvelopeBPConfig):
-            session = envelope_bp.prepare(problem, dc).open()
-            if session.matcher and session.matcher.in_place:
-                backend = "in-place"
+            prepared = envelope_bp.prepare(problem, dc)
+            if args.decoder == "compare":
+                rebuild_ms, inplace_ms = compare_backends(
+                    prepared, batch, args.warmup, args.shots, args.repeat
+                )
+                baseline, patched = statistics.median(rebuild_ms), statistics.median(inplace_ms)
+                print(
+                    f"bmpe d={args.d} p={pt.p:g} pymatching={pymatching.__version__} "
+                    f"rebuild {baseline:.5f} ms/shot in-place {patched:.5f} ms/shot speedup {baseline / patched:.3f}x"
+                )
+                return
+            session = prepared.open()
         elif isinstance(dc, EnvelopeMatchingConfig):
             session = envelope_matching.prepare(problem, dc).open()
         else:
             raise ValueError(f"unexpected decoder for {name}")
         try:
-            times = [measure(session, batch, args.warmup, args.shots) for _ in range(args.repeat)]
+            times = [
+                measure(session, batch, args.warmup, args.shots)[0] for _ in range(args.repeat)
+            ]
+            if isinstance(session, envelope_bp.EnvelopeBPSession) and session.matcher:
+                if session.matcher.in_place and session.matcher.graphs_built == 1:
+                    backend = "in-place"
+                elif session.matcher.in_place and session.matcher.graphs_built > 1:
+                    backend = "mixed"
         finally:
             session.close()
         ms = statistics.median(times)

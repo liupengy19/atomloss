@@ -12,12 +12,11 @@ With ``sum_merge`` (``parallel_merge = "sum"``, the original BeliefMatching rule
 contributions of a key are added instead, ``q = sum_i q_i`` (each ``q_i`` clipped as above, the
 sum clipped to ``[Q_CLIP, 1 - Q_CLIP]``).
 
-**In-place matching** (``PairMatcher``). PyMatching rebuilds its internal matching graph
-(``UserGraph::to_mwpm``) at the first decode of a new graph and after any edit, which at d = 9
-costs about 20x the decode itself (0.15 ms). A PyMatching build with
-``Matching.set_edge_weights`` (a patch of 2.4.0) instead rewrites the discretised weights and
-observables of the graph it already built, with the normalising constant a rebuild would use, so
-a decode gives the prediction of a graph built from scratch with these weights. The matcher
+**In-place matching** (``PairMatcher``). PyMatching builds its internal matching graph
+(``UserGraph::to_mwpm``) on the first decode of a new graph. Our optional PyMatching 2.4.0
+patch (``patches/pymatching/``) adds ``Matching.set_edge_weights``. It rewrites the discretised
+weights and observable flips in the existing graph, preserving the normalising constant,
+rounding and edge order of a fresh graph with the same weights. The matcher
 builds one graph of all pairs per session (``Matching.from_check_matrix``, virtual boundary,
 edges in pair order, which it checks once) and then only sets its weights. Without that method
 (stock PyMatching), with ``ATOMLOSS_PYMATCHING_IN_PLACE=0``, or for a shot with a pair without

@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import pymatching
 import pytest
 
 from atomloss.decoders.base import Status
@@ -96,24 +97,34 @@ def test_milp_replay_on_both_replicas(
     assert np.array_equal(pred, original)
 
 
-def test_timing_checks_both_decoders(tmp_path: Path) -> None:
+@pytest.mark.parametrize("decoder", ["both", "compare"])
+def test_timing_checks_both_decoders(tmp_path: Path, decoder: str) -> None:
+    if decoder == "compare" and not hasattr(pymatching.Matching, "set_edge_weights"):
+        pytest.skip("requires tools/build_pymatching.py")
     output = subprocess.check_output(
         [
             sys.executable,
             str(ROOT / "tools/time_belief_matching.py"),
             str(ROOT / "configs/belief_matching/fixed/transversal/p0.2_l0.8.toml"),
+            "--decoder",
+            decoder,
             "--d",
             "3",
             "--warmup",
-            "2",
+            "10",
             "--shots",
-            "8",
+            "50",
             "--repeat",
-            "1",
+            "2",
         ],
         cwd=tmp_path,
+        env={**os.environ, "ATOMLOSS_PYMATCHING_IN_PLACE": "1"},
         text=True,
     )
     lines = output.splitlines()
+    if decoder == "compare":
+        assert len(lines) == 1
+        assert all(k in lines[0] for k in ["rebuild", "in-place", "ms/shot", "speedup"])
+        return
     assert [s.split()[0] for s in lines] == ["bmpe", "em"]
     assert all("ms/shot" in s and "ms/round" in s for s in lines)

@@ -1,0 +1,222 @@
+diff --git a/src/pymatching/_version.py b/src/pymatching/_version.py
+index 2510088..ba97546 100644
+--- a/src/pymatching/_version.py
++++ b/src/pymatching/_version.py
+@@ -1 +1,2 @@
+-__version__ = "2.4.0"    # pragma no cover
++# Atomloss modification: distinguish the in-place build from the upstream wheel.
++__version__ = "2.4.0+atomloss.1"    # pragma no cover
+diff --git a/src/pymatching/matching.py b/src/pymatching/matching.py
+index 3ac8fed..bf04959 100644
+--- a/src/pymatching/matching.py
++++ b/src/pymatching/matching.py
+@@ -908,6 +908,23 @@ class Matching:
+         """
+         return self._matching_graph.get_boundary_edge_data(node)
+
++    def set_edge_weights(self, weights: np.ndarray, observables: np.ndarray) -> None:
++        """Atomloss extension for repeated decoding on a fixed, single-observable graph.
++
++        Supply one finite signed weight and one integer flip (0 or 1) per edge
++        in the order returned by edges(). Error probabilities are unchanged.
++        This operation does not support correlated edge rewrite rules.
++        Virtual boundaries allow the native matching graph to be reused.
++        """
++        weights = np.asarray(weights)
++        observables = np.asarray(observables)
++        if weights.dtype.kind not in "fiub" or observables.dtype.kind not in "iub":
++            raise TypeError("Expected real weights and integer observable flips")
++        self._matching_graph.set_edge_weights(
++            np.require(weights, dtype=np.float64, requirements=["C", "A"]),
++            np.require(observables, dtype=np.uint64, requirements=["C", "A"]),
++        )
++
+     def edges(self) -> List[Tuple[int, Optional[int], Dict]]:
+         """Edges of the matching graph
+         Returns a list of edges of the matching graph. Each edge is a
+diff --git a/src/pymatching/sparse_blossom/driver/user_graph.cc b/src/pymatching/sparse_blossom/driver/user_graph.cc
+index 3133439..802f9ec 100644
+--- a/src/pymatching/sparse_blossom/driver/user_graph.cc
++++ b/src/pymatching/sparse_blossom/driver/user_graph.cc
+@@ -23,6 +23,17 @@ double bernoulli_xor(double p1, double p2) {
+     return p1 * (1 - p2) + p2 * (1 - p1);
+ }
+
++// Atomloss modification. Use the same scale for construction and in-place updates.
++double weight_scale(size_t max_num_distinct_weights, double max_abs_weight, bool all_integral_weight) {
++    if (max_abs_weight > pm::MAX_USER_EDGE_WEIGHT)
++        throw std::invalid_argument(
++            "maximum absolute edge weight of " + std::to_string(pm::MAX_USER_EDGE_WEIGHT) + " exceeded.");
++    if (all_integral_weight)
++        return 1.0;
++    pm::weight_int max_half_edge_weight = max_num_distinct_weights - 1;
++    return (double)max_half_edge_weight / max_abs_weight;
++}
++
+ }  // namespace
+
+
+@@ -215,6 +226,7 @@ bool pm::UserGraph::is_boundary_node(size_t node_id) {
+ }
+
+ void pm::UserGraph::update_mwpm() {
++    _weight_slots.clear();
+     _mwpm = to_mwpm(pm::NUM_DISTINCT_WEIGHTS, false);
+     _mwpm_needs_updating = false;
+ }
+@@ -340,6 +352,7 @@ pm::Mwpm& pm::UserGraph::get_mwpm_with_search_graph() {
+     if (!_mwpm_needs_updating && _mwpm.flooder.graph.nodes.size() == _mwpm.search_flooder.graph.nodes.size()) {
+         return _mwpm;
+     } else {
++        _weight_slots.clear();
+         _mwpm = to_mwpm(pm::NUM_DISTINCT_WEIGHTS, true);
+         _mwpm_needs_updating = false;
+         return _mwpm;
+@@ -454,15 +467,92 @@ double pm::UserGraph::get_edge_weight_normalising_constant(size_t max_num_distin
+         }
+     }
+
+-    if (max_abs_weight > pm::MAX_USER_EDGE_WEIGHT)
+-        throw std::invalid_argument(
+-            "maximum absolute edge weight of " + std::to_string(pm::MAX_USER_EDGE_WEIGHT) + " exceeded.");
++    return weight_scale(max_num_distinct_weights, max_abs_weight, all_integral_weight);
++}
+
+-    if (all_integral_weight) {
+-        return 1.0;
+-    } else {
+-        pm::weight_int max_half_edge_weight = max_num_distinct_weights - 1;
+-        return (double)max_half_edge_weight / max_abs_weight;
++void pm::UserGraph::set_edge_weights(const double* weights, const obs_int* observables) {
++    if (_num_observables != 1)
++        throw std::invalid_argument("set_edge_weights requires exactly one observable");
++
++    // Validate the entire update before changing either representation.
++    double max_abs_weight = 0;
++    bool all_integral = true;
++    for (size_t i = 0; i < edges.size(); i++) {
++        if (!std::isfinite(weights[i]) || observables[i] > 1)
++            throw std::invalid_argument("Expected finite weights and observable flips of 0 or 1");
++        max_abs_weight = std::max(max_abs_weight, std::abs(weights[i]));
++        all_integral = all_integral && round(weights[i]) == weights[i];
++    }
++    double scale = weight_scale(NUM_DISTINCT_WEIGHTS, max_abs_weight, all_integral);
++    if (!std::isfinite(2 * scale))
++        throw std::invalid_argument("Edge weights too small to normalise");
++
++    // Explicit boundary nodes can induce parallel edges. Rebuild those graphs
++    // lazily, as well as graphs with a cached shortest-path search structure.
++    auto& graph = _mwpm.flooder.graph;
++    bool reuse = !_mwpm_needs_updating && boundary_nodes.empty() && graph.num_observables == 1 &&
++                 _mwpm.search_flooder.graph.nodes.empty();
++    if (!reuse || _weight_slots.empty()) {
++        for (const auto& e : edges) {
++            if (!e.implied_weights_for_other_edges.empty())
++                throw std::invalid_argument("Cannot update correlated edge weights");
++        }
++        if (reuse) {
++            // Look up both directions once. Boundary edges have a null neighbor.
++            std::vector<std::pair<size_t, size_t>> slots;
++            slots.reserve(edges.size());
++            for (const auto& e : edges) {
++                if (e.node1 == e.node2) {
++                    slots.emplace_back(SIZE_MAX, SIZE_MAX);  // No adjacency for a self-loop.
++                    continue;
++                }
++                auto* u = &graph.nodes[e.node1];
++                auto* v = e.node2 == SIZE_MAX ? nullptr : &graph.nodes[e.node2];
++                slots.emplace_back(u->index_of_neighbor(v), v ? v->index_of_neighbor(u) : SIZE_MAX);
++            }
++            _weight_slots.swap(slots);
++        }
++    }
++
++    _mwpm_needs_updating = true;
++    if (reuse) {
++        graph.normalising_constant = 2 * scale;
++        graph.negative_weight_sum = 0;
++        graph.negative_weight_observables_set.clear();
++        graph.negative_weight_detection_events_set.clear();
++    }
++    size_t index = 0;
++    for (auto& e : edges) {
++        size_t i = index++;
++        e.weight = weights[i];
++        e.observable_indices.assign(observables[i], 0);
++        if (!reuse)
++            continue;
++        // Round before doubling, just like iter_discretized_edges. The sign of
++        // the integer weight controls both the syndrome and the logical flip.
++        signed_weight_int w = 2 * (signed_weight_int)round(e.weight * scale);
++        if (w < 0) {
++            graph.update_negative_weight_observables(e.observable_indices);
++            graph.update_negative_weight_detection_events(e.node1);
++            if (e.node2 != SIZE_MAX)
++                graph.update_negative_weight_detection_events(e.node2);
++            graph.negative_weight_sum += w;
++        }
++        if (e.node1 == e.node2)
++            continue;
++        auto [a, b] = _weight_slots[i];
++        auto& u = graph.nodes[e.node1];
++        u.neighbor_weights[a] = std::abs(w);
++        u.neighbor_observables[a] = observables[i];
++        if (e.node2 != SIZE_MAX) {
++            auto& v = graph.nodes[e.node2];
++            v.neighbor_weights[b] = std::abs(w);
++            v.neighbor_observables[b] = observables[i];
++        }
++    }
++    if (reuse) {
++        _mwpm.flooder.sync_negative_weight_observables_and_detection_events();
++        _mwpm_needs_updating = false;
+     }
+ }
+
+diff --git a/src/pymatching/sparse_blossom/driver/user_graph.h b/src/pymatching/sparse_blossom/driver/user_graph.h
+index 4fedb99..10ef824 100644
+--- a/src/pymatching/sparse_blossom/driver/user_graph.h
++++ b/src/pymatching/sparse_blossom/driver/user_graph.h
+@@ -103,6 +103,8 @@ class UserGraph {
+     bool all_edges_have_error_probabilities();
+     double max_abs_weight();
+     double get_edge_weight_normalising_constant(size_t max_num_distinct_weights);
++    // Atomloss extension. Both arrays have edges.size() entries in user edge order.
++    void set_edge_weights(const double* weights, const obs_int* observables);
+     template <typename EdgeCallable, typename BoundaryEdgeCallable>
+     double iter_discretized_edges(
+         pm::weight_int num_distinct_weights,
+@@ -131,6 +133,8 @@ class UserGraph {
+     size_t _num_observables;
+     bool _mwpm_needs_updating;
+     bool _all_edges_have_error_probabilities;
++    // Adjacency slots in the current matching graph, indexed in user edge order.
++    std::vector<std::pair<size_t, size_t>> _weight_slots;
+ };
+
+ double to_weight_for_correlations(double probability);
+diff --git a/src/pymatching/sparse_blossom/driver/user_graph.pybind.cc b/src/pymatching/sparse_blossom/driver/user_graph.pybind.cc
+index 7b227e5..01bb226 100644
+--- a/src/pymatching/sparse_blossom/driver/user_graph.pybind.cc
++++ b/src/pymatching/sparse_blossom/driver/user_graph.pybind.cc
+@@ -150,6 +150,20 @@ void pm_pybind::pybind_user_graph_methods(py::module &m, py::class_<pm::UserGrap
+         "weight"_a,
+         "error_probability"_a,
+         "merge_strategy"_a);
++    // Atomloss extension. The public wrapper prepares aligned, contiguous arrays.
++    g.def(
++        "set_edge_weights",
++        [](pm::UserGraph &self,
++           const py::array_t<double, py::array::c_style> &weights,
++           const py::array_t<uint64_t, py::array::c_style> &observables) {
++            if (weights.ndim() != 1 || observables.ndim() != 1 ||
++                (size_t)weights.size() != self.get_num_edges() || observables.size() != weights.size()) {
++                throw std::invalid_argument("Expected one weight and one observable per edge");
++            }
++            self.set_edge_weights(weights.data(), observables.data());
++        },
++        "weights"_a.noconvert(),
++        "observables"_a.noconvert());
+     g.def("set_boundary", &pm::UserGraph::set_boundary, "boundary"_a);
+     g.def("get_boundary", &pm::UserGraph::get_boundary);
+     g.def("get_num_observables", &pm::UserGraph::get_num_observables);
