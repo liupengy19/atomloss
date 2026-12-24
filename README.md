@@ -66,10 +66,16 @@ access, use `uv sync --offline` and `uv run --offline` once the uv cache holds t
 
 ## Belief-Matching experiments
 
-To inspect the paper's results without a solver license, run these commands
-from the repository root. The first reads the paired BMPE and MILP results
-through d = 13 for memory and d = 11 for CNOT. The second prints the
-Independent-Prior CNOT entries as whole-circuit error percentages.
+The MILP baseline uses a **0.1% relative objective gap** (`MIPGap = 0.001`)
+across 30 fixed settings and 15 higher-error-rate memory settings.
+The [benchmark data](benchmarks/belief_matching/) include 4,047,456 paired shots,
+the [comparison with the previous 1% run](benchmarks/belief_matching/milp_gap.csv)
+and [single-core MILP timings at d = 5](benchmarks/belief_matching/milp_timings.csv).
+
+To inspect the results without a solver license, run these commands from the
+repository root. The first prints the pooled BMPE and MILP results at fixed
+operating points through d = 13 for memory and d = 11 for CNOT. The second
+prints the Independent-Prior CNOT entries as whole-circuit error percentages.
 
 <!-- runnable -->
 ```bash

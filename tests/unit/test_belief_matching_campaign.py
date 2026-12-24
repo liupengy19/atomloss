@@ -74,7 +74,7 @@ def test_paired_operating_points() -> None:
         if study == "milp" or study.startswith("higher"):
             assert not cnot or (study == "milp" and config.sweep.distances == (3, 5, 7, 9, 11))
             expected["envelope_mle"] = EnvelopeMLEConfig(
-                observable=target, mip_gap=0.01, time_limit=60.0
+                observable=target, mip_gap=0.001, time_limit=60.0
             )
         assert dict(config.decoders) == expected
     assert seen == {

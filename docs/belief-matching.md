@@ -27,12 +27,24 @@ For example, at CNOT distance 3, loss share 0.8 and physical rate 0.0072, the
 100,000 shots give 4,370 BMPE, 4,707 Independent-Prior and 6,678 EM failures.
 The corresponding block rates are 4.370%, 4.707% and 6.678%.
 
-The six distance-5 BMPE/MILP per-round ratios range from 1.21 to 1.74.
-The fraction of the EM-to-MILP gap closed by BMPE is
-`(ε_EM − ε_BMPE) / (ε_EM − ε_MILP)`, ranging from 73.2% to 94.4% at this
-distance. Ratios vary with distance and circuit. The MILP minimizes a joint
-error-pattern objective. Its 1% relative objective tolerance gives no bound
-on a logical error rate.
+The MILP uses a **0.1% relative objective gap** (`MIPGap = 0.001`). This
+tolerance applies to the error-pattern objective and gives no bound on the
+logical error rate. At the six fixed distance-5 points, BMPE/MILP per-round
+ratios range from 1.21 to 1.74. BMPE closes 73.44% to 94.32% of the
+EM-to-MILP gap, computed as `(ε_EM − ε_BMPE) / (ε_EM − ε_MILP)`.
+
+At the largest distances the fixed-point results depend on the noise mix.
+For memory at d = 13, the BMPE/MILP ratios are 0.91, 2.31 and 1.91 for
+η = 1, 0.8 and 0.5, respectively. The 95% interval at pure loss includes one.
+For transversal CNOT at d = 11 the ratios range from 6.20 to 6.92,
+with just 10–14 MILP failures per 100,000 shots. To inspect the individual
+points and their intervals, run the following commands.
+
+<!-- runnable -->
+```bash
+uv run python tools/belief_matching.py --comparator milp --circuit memory --d 13
+uv run python tools/belief_matching.py --comparator milp --circuit transversal --d 11
+```
 
 ## Run one point
 
@@ -115,7 +127,7 @@ uv run atomloss batch configs/belief_matching/fixed --dry-run --results-root scr
 | `ebp_z1_rt_av1` (`z1`) | BMPE restricted to the CNOT target’s Z₁ detectors. |
 | `ebp_rt_av1_uf` (`uf`) | BMPE with additional factors for unflagged losses. |
 | `em_pub` | Three-weight Envelope-Matching, with the rule below. |
-| `envelope_mle` (`milp`) | All-detector Envelope-MLE with a 1% relative MIP gap. |
+| `envelope_mle` (`milp`) | All-detector Envelope-MLE with a 0.1% relative MIP gap. |
 
 Matching reads the Z₀ observable on memory or Z₁ on CNOT. In `em_pub`, the loss
 contribution to the flagged atom's own measurement flip has weight zero. Other
@@ -142,15 +154,18 @@ uv run --extra gurobi python tools/replay_belief_matching.py \
     --d 3 --comparator milp --retry --workers 4
 ```
 
-The initial solve uses 60 seconds and one thread per solve. The native result
-retains any first-pass timeouts. With `--retry`, the replay tool regenerates only
-the blocks with timeouts and solves the affected shots with 300 s and, if needed,
-1,200 s at the same 1% gap. It checks the solver status and bound, parity equations,
-one-hot constraints, observable and objective for each retry. It refuses to
-report unresolved results and leaves the original files unchanged. The iteration
-of a time-limited solver can depend on the machine, solver version and load.
-Use the [solver diagnostics](../benchmarks/belief_matching/solver.csv) to compare
-the archived and reproduced counts.
+Each nontrivial shot starts a fresh model with one thread and a 60 s limit.
+The native result retains any first-pass timeouts. With `--retry`, the replay
+tool regenerates only the blocks with timeouts. It retries the affected shots
+from scratch at the same 0.1% gap, allowing 300 s, then 1,200 s and finally
+10,800 s if needed. Before accepting a retry it checks solver status and bound,
+parity equations, one-hot constraints, observable and objective. It refuses to
+report unresolved results and leaves the original files unchanged.
+
+The number of timeouts can depend on the hardware, solver version and load.
+Compare against the [solver diagnostics](../benchmarks/belief_matching/solver.csv).
+Use a fresh results directory when moving from 1% to 0.1%. To replay old 1%
+files, use the matching [configurations and tools at `dcf3fc6`](https://github.com/liupengy19/atomloss/tree/dcf3fc6).
 
 For the `higher` studies, pass the combined result with `--comparator milp --retry`.
 For UF, pass the memory `fixed` result with `--other` pointing to the corresponding
@@ -208,3 +223,9 @@ paths on the same shots and checks every prediction. The locked environment
 uses the upstream wheel and rebuilds the graph. The archived BMPE timings used
 an earlier local build. See the [benchmark notes](../benchmarks/belief_matching/)
 for measurement conditions.
+
+The [d = 5 MILP measurements](../benchmarks/belief_matching/milp_timings.csv)
+use a separate protocol with 20 warm-up and 200 timed shots per pass.
+Across the six points the 0.1% MILP took 4.99–9.35 ms per round on memory
+and 17.07–27.08 ms per round on CNOT. The MILP/BMPE time ratio compares
+these runs with the original in-place BMPE timings.

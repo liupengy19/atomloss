@@ -40,13 +40,41 @@ for memory, 1 for higher-p memory and 2 for CNOT. Append 1 for IP on memory or
 Z₁-only BP on CNOT. Append 2 for UF on memory or IP on CNOT. MILP uses the
 four elements alone.
 
+## All-detector MILP
+
+The MILP rows in [paired.csv](paired.csv) use a **0.1% relative objective gap**
+(`MIPGap = 0.001`). The 30 fixed settings contribute 3,000,000 shots. The
+15 higher-p memory settings contribute 1,047,456 more. We reused the original
+loss configurations and Pauli draws and kept the BMPE and EM predictions
+fixed. Each nontrivial shot started a fresh model in Gurobi 13.0.3 with
+one thread, without a starting solution from the earlier run.
+
 [solver.csv](solver.csv) records the original 60-second limit hits, changed
 predictions on retry, completed solves, trivial shots, residual limits, fallbacks,
 maximum absolute discrepancy on objective replay and maximum relative solver gap.
 `bmpe_only` and `milp_only` count failures unique to the named decoder.
-`both` counts failures of both decoders on the same shot. The experiments used
-Gurobi 13.0.3 with one thread per solve. Every reported nontrivial solution passed
-the parity, one-hot, observable, objective and 1% bound checks.
+`both` counts failures of both decoders on the same shot. We retried each
+timeout from scratch at the same gap. Of 10,614 timeouts, 10,536 were resolved
+with a 300 s limit, 77 with 1,200 s and one with 10,800 s. All 4,046,479
+nontrivial shots passed the parity, one-hot, observable, objective and 0.1%
+bound checks. The remaining 977 shots were trivial. No fallback predictions
+enter the reported counts.
+
+### Paired comparison with the 1% run
+
+[milp_gap.csv](milp_gap.csv) compares each point with the
+[previous 1% data](https://github.com/liupengy19/atomloss/tree/dcf3fc6/benchmarks/belief_matching)
+on identical shots. Tightening the tolerance changed 7,199 final predictions,
+correcting 4,736 errors (`fixed`) and introducing 2,463 (`introduced`).
+The `changed_predictions` column of `solver.csv` has a different reference.
+It counts changes between primary and retried predictions within the 0.1% run.
+
+`change_pp` is the 0.1% block error rate minus the 1% rate in percentage points.
+For each loss configuration, the difference in failure counts across its two
+replicas ranges from −2 to +2. The five `delta_*` columns count configurations
+in that order. The 95% intervals use 4,000 multinomial draws from those bins.
+For this comparison the PCG64 seed is `[20261223, family, d, 10η]` with family
+0 for fixed memory, 1 for CNOT and 2 for higher-p memory.
 
 ## Sweeps and timing
 
@@ -74,6 +102,15 @@ the parity, one-hot, observable, objective and 1% bound checks.
   was unavailable. The [release patch](../../patches/pymatching/) implements
   the same interface independently. The stock build reproduces the accuracy
   experiments. Timings can differ between builds.
+- [milp_timings.csv](milp_timings.csv) covers the six fixed d = 5 points.
+  `milp_1` and `milp_2` are pass means in ms/shot at 0.1%. The two `control_*`
+  passes remeasured 1% on the same machine, swapping sockets between passes.
+  Each worker ran on one core with its chiplet otherwise idle. We sampled
+  550 loss configurations with two Pauli replicas each on seed 21, warmed up on
+  shots 1000–1019, then timed individual `session.decode` calls on shots 0–199.
+  Every nontrivial call built a fresh model. We took the median of the two
+  pass means and divided by 15 for ms/round. `milp_over_bmpe` uses the original
+  BMPE time in `timings.csv`. `milp_over_control` uses the fresh 1% measurement.
 - [backend_timings.csv](backend_timings.csv) measures the release patch separately
   at the same 24 points. Both BMPE paths use the same wheel. The first path
   rebuilds the graph and the second updates it in place. Each pair of passes
@@ -89,7 +126,6 @@ on memory (d = 11) and 0.753 ms on CNOT (d = 9), both at η = 1. These values
 are the largest of the point medians after dividing by 3d. They measure
 whole-block throughput. They do not bound latency for individual shots.
 
-The BP and EM reference computations used atomloss `9a2a374`. The MILP runs
-used `dceb823` with cross-checks against `43fe445`. All three commits are
-ancestors of this branch. The seed for the accuracy results was 1001. The
-timing sample used seed 21.
+The BP and EM reference computations used atomloss `9a2a374`. The MILP rerun
+used the simulator at `dceb823`. Both commits are ancestors of this branch.
+The seed for the accuracy results was 1001. The timing sample used seed 21.

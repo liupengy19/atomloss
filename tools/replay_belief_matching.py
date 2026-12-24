@@ -50,6 +50,7 @@ LABELS = {
     "milp": "envelope_mle",
 }
 LIMITS = (Status.TIMEOUT_INCUMBENT, Status.TIMEOUT_NO_INCUMBENT, Status.HARD_TIMEOUT)
+RETRY_SECONDS = (300, 1200, 10_800)
 
 
 def read_loop(
@@ -210,7 +211,7 @@ def _solve(index: tuple[int, int]) -> bool:
     # Open lazily so a solver startup error propagates to the parent through imap.
     session = _prepared.open()
     milp = session.build(_inputs[b], k)
-    for limit in (300, 1200):
+    for limit in RETRY_SECONDS:
         params = replace(session.params, time_limit=limit, hard_timeout=limit + 60)
         sol = solve_parity_milp(milp, params, env=session.env)
         if sol.status in LIMITS:
@@ -226,7 +227,7 @@ def _solve(index: tuple[int, int]) -> bool:
             raise RuntimeError("uncertified retry")
         check_witness(milp, sol)
         return bool(sol.prediction)
-    raise RuntimeError("a retry exhausted both limits. No aggregate was written")
+    raise RuntimeError("a retry exhausted all time limits. No aggregate was written")
 
 
 def retry(run: Run, truth: np.ndarray, pred: np.ndarray, codes: np.ndarray, workers: int) -> None:
@@ -234,8 +235,8 @@ def retry(run: Run, truth: np.ndarray, pred: np.ndarray, codes: np.ndarray, work
 
     cfg, pt = run.cfg, run.point
     dc = cfg.decoders["envelope_mle"]
-    if not isinstance(dc, EnvelopeMLEConfig) or dc.mip_gap != 0.01:
-        raise ValueError("expected the 1% Envelope-MLE configuration")
+    if not isinstance(dc, EnvelopeMLEConfig) or dc.mip_gap != 0.001:
+        raise ValueError("expected the 0.1% Envelope-MLE configuration")
     bundle = build_circuit(cfg.circuit_spec(), pt.d, pt.noise)
     if bundle.sha256 != run.result.circuit["sha256"]:
         raise ValueError("circuit hash mismatch")
@@ -270,7 +271,7 @@ def retry(run: Run, truth: np.ndarray, pred: np.ndarray, codes: np.ndarray, work
         # Give the worker finalizers a chance to release the solver environments.
         pool.close()
         pool.join()
-    print(f"Resolved {len(jobs)} timeouts at the original 1% gap.", file=sys.stderr)
+    print(f"Resolved {len(jobs)} timeouts at the original {dc.mip_gap:.1%} gap.", file=sys.stderr)
 
 
 def replay(run: Run, other: Run, comparator: str, workers: int) -> dict[str, str | float | int]:
@@ -319,7 +320,9 @@ def main() -> None:
     p.add_argument("--comparator", choices=LABELS, required=True)
     p.add_argument("--other", type=Path, help="separate MILP or unflagged-loss result")
     p.add_argument(
-        "--retry", action="store_true", help="retry solver timeouts at 300 and 1200 seconds"
+        "--retry",
+        action="store_true",
+        help=f"retry solver timeouts with successive limits in seconds {RETRY_SECONDS}",
     )
     p.add_argument("--workers", type=int, default=1, help="parallel solver workers")
     args = p.parse_args()
